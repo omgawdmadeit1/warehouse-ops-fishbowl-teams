@@ -4,6 +4,60 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { nitro } from "nitro/vite";
+import { execSync } from "node:child_process";
+
+function shell(cmd: string, fallback = ""): string {
+  try {
+    return execSync(cmd, {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .trim()
+      .replace(/\s+/g, " ");
+  } catch {
+    return fallback;
+  }
+}
+
+function resolveBuildMeta() {
+  const gitSha =
+    process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ||
+    shell("git rev-parse --short HEAD", "unknown");
+
+  const fullSha =
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    shell("git rev-parse HEAD", gitSha);
+
+  const gitMessage =
+    process.env.VERCEL_GIT_COMMIT_MESSAGE ||
+    shell("git log -1 --pretty=%s", "");
+
+  const buildId =
+    process.env.VERCEL_DEPLOYMENT_ID ||
+    process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ||
+    fullSha.slice(0, 12) ||
+    gitSha;
+
+  const environment =
+    process.env.VERCEL_ENV || process.env.NODE_ENV || "development";
+
+  const deployUrl = process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : "";
+
+  return {
+    buildTime: new Date().toISOString(),
+    gitSha: String(gitSha).slice(0, 12),
+    gitMessage: String(gitMessage).slice(0, 200),
+    buildId: String(buildId),
+    environment: String(environment),
+    deployUrl: String(deployUrl),
+  };
+}
+
+const buildMeta = resolveBuildMeta();
 
 /**
  * Finish PGLite bootstrap during dev-server setup (before traffic). Vite awaits
@@ -135,6 +189,14 @@ export default defineConfig(({ command }) => ({
     allowedHosts: true,
   },
   resolve: { tsconfigPaths: true },
+  define: {
+    __APP_BUILD_TIME__: JSON.stringify(buildMeta.buildTime),
+    __APP_GIT_SHA__: JSON.stringify(buildMeta.gitSha),
+    __APP_GIT_MESSAGE__: JSON.stringify(buildMeta.gitMessage),
+    __APP_BUILD_ID__: JSON.stringify(buildMeta.buildId),
+    __APP_ENV__: JSON.stringify(buildMeta.environment),
+    __APP_DEPLOY_URL__: JSON.stringify(buildMeta.deployUrl),
+  },
   plugins: [
     pgliteBootstrapPlugin(),
     // Before tanstackStart so /auth/popup never falls through to the SPA.

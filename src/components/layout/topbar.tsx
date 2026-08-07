@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { DeploymentTopbarChip } from "@/components/deployment-details";
 import { UserButton, SignedIn, SignedOut } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { Link } from "@tanstack/react-router";
@@ -40,7 +41,7 @@ const titles: Record<ModuleId, { title: string; subtitle: string }> = {
   },
   connections: {
     title: "Connections",
-    subtitle: "Fishbowl server and Microsoft Teams",
+    subtitle: "Fishbowl server, Microsoft Teams, and deployment",
   },
 };
 
@@ -96,6 +97,8 @@ export function Topbar() {
       </div>
 
       <div className="flex items-center gap-1 sm:gap-1.5">
+        <DeploymentTopbarChip />
+
         {module === "dashboard" && (
           <Button
             variant="outline"

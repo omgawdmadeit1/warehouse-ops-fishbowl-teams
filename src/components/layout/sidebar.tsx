@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAppStore, type ModuleId } from "@/store/app-store";
+import { DeploymentSidebarStamp } from "@/components/deployment-details";
 
 const nav: {
   id: ModuleId;
@@ -116,6 +117,8 @@ export function Sidebar() {
         })}
       </nav>
 
+      <DeploymentSidebarStamp collapsed={collapsed} />
+
       <button
         type="button"
         onClick={toggleSidebar}
@@ -156,9 +159,7 @@ export function MobileTabBar() {
             )}
           >
             <Icon className="h-5 w-5" />
-            <span className="truncate px-0.5">
-              {item.id === "dashboard" ? "Board" : item.label.split(" ")[0]}
-            </span>
+            <span className="truncate px-0.5">{item.label.split(" ")[0]}</span>
           </button>
         );
       })}

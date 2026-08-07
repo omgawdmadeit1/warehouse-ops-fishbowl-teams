@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { DeploymentDetailsCard } from "@/components/deployment-details";
 import {
   getOrCreateConnectionId,
   loadFishbowlConfig,
@@ -224,6 +225,8 @@ export function ConnectionsModule() {
         </p>
       </div>
 
+      <DeploymentDetailsCard />
+
       {/* Fishbowl */}
       <section className="rounded-xl border border-border bg-bg-elevated p-5 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -347,55 +350,35 @@ export function ConnectionsModule() {
         </div>
 
         {fbMsg && (
-          <p className="mt-3 text-sm text-fg-muted whitespace-pre-wrap">{fbMsg}</p>
+          <p className="mt-3 flex items-start gap-2 text-sm text-fg-muted">
+            {fishbowl.connected ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+            ) : null}
+            <span className="whitespace-pre-wrap">{fbMsg}</span>
+          </p>
         )}
-
-        <div className="mt-4 rounded-lg border border-border bg-bg p-3 text-xs leading-relaxed text-fg-muted">
-          <p className="font-medium text-fg">Local network notes</p>
-          <ul className="mt-1 list-disc space-y-1 pl-4">
-            <li>
-              Fishbowl Advanced REST API defaults to port <strong>2456</strong>.
-              Approve this integration app the first time you log in from the
-              Fishbowl Server tray.
-            </li>
-            <li>
-              This cloud preview cannot reach private LAN IPs (e.g. 192.168.x.x)
-              directly. Expose the API with a tunnel (
-              <strong>Cloudflare Tunnel</strong> or <strong>ngrok</strong>) and
-              paste the public HTTPS URL here — or deploy this app on a machine
-              that can route to the Fishbowl server.
-            </li>
-            <li>
-              Read: parts + inventory. Write: cycle/add inventory when supported
-              by your Fishbowl version (may require API rights).
-            </li>
-          </ul>
-        </div>
       </section>
 
-      {/* Teams / Microsoft */}
+      {/* Teams */}
       <section className="rounded-xl border border-border bg-bg-elevated p-5 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-teams text-white text-xs font-bold">
-            T
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-teams-muted text-teams">
+            <Cable className="h-4 w-4" />
           </div>
           <h3 className="text-base font-semibold">Microsoft Teams</h3>
           {teamsAuth.connected ? (
             <Badge variant="teams">Signed in</Badge>
           ) : (
-            <Badge variant="muted">Not connected</Badge>
+            <Badge variant="muted">Demo messages</Badge>
           )}
         </div>
 
         {teamsAuth.connected && (
-          <div className="mb-4 flex items-start gap-2 rounded-lg border border-border bg-bg p-3 text-sm">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 text-success" />
-            <div>
-              <div className="font-medium">{teamsAuth.displayName}</div>
-              {teamsAuth.email && (
-                <div className="text-xs text-fg-muted">{teamsAuth.email}</div>
-              )}
-            </div>
+          <div className="mb-4 rounded-lg border border-border bg-bg p-3 text-sm">
+            <div className="font-medium">{teamsAuth.displayName}</div>
+            {teamsAuth.email && (
+              <div className="text-xs text-fg-muted">{teamsAuth.email}</div>
+            )}
           </div>
         )}
 
