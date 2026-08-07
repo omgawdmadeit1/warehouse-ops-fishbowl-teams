@@ -1,16 +1,21 @@
 import { useEffect, useState, type DragEvent } from "react";
 import {
   Cable,
+  ChevronDown,
+  ChevronRight,
   GripVertical,
   LayoutDashboard,
   Pencil,
+  Pin,
   RotateCcw,
+  Settings2,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
+  ACCENT_RING,
   WIDGET_BY_ID,
   type PlacedWidget,
   type WidgetSize,
@@ -22,6 +27,10 @@ import { DEMO_AS_OF_LABEL } from "@/data/mock";
 import { cn } from "@/lib/utils";
 import { WidgetBody } from "./widget-bodies";
 import { WidgetCatalogPanel, WidgetMenuButton } from "./widget-menu";
+import {
+  BoardLayoutTools,
+  WidgetConfigPanel,
+} from "./widget-config-panel";
 
 /** Keep class strings static so Tailwind v4 picks them up. */
 const SIZE_SPAN: Record<WidgetSize, string> = {
@@ -42,6 +51,7 @@ export function WidgetBoard() {
   const setSize = useWidgetLayoutStore((s) => s.setSize);
   const resetLayout = useWidgetLayoutStore((s) => s.resetLayout);
   const setMenuOpen = useWidgetLayoutStore((s) => s.setMenuOpen);
+  const setConfigOpenId = useWidgetLayoutStore((s) => s.setConfigOpenId);
 
   const dataSource = useAppStore((s) => s.dataSource);
   const fishbowl = useAppStore((s) => s.fishbowl);
@@ -92,7 +102,7 @@ export function WidgetBoard() {
             )}
           </div>
           <p className="text-xs text-fg-muted">
-            Customize with Fishbowl function widgets — arrange for how you work
+            Customize widgets — size, filters, density, pin, export your layout
           </p>
         </div>
 
@@ -108,17 +118,20 @@ export function WidgetBoard() {
         </Button>
 
         {editMode && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              resetLayout();
-              toast.message("Board reset to default");
-            }}
-          >
-            <RotateCcw className="h-4 w-4" />
-            Reset
-          </Button>
+          <>
+            <BoardLayoutTools />
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                resetLayout();
+                toast.message("Board reset to default");
+              }}
+            >
+              <RotateCcw className="h-4 w-4" />
+              Reset
+            </Button>
+          </>
         )}
 
         <Button
@@ -136,7 +149,9 @@ export function WidgetBoard() {
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary-muted/50 px-3 py-2 text-xs text-fg">
           <GripVertical className="h-4 w-4 shrink-0 text-primary" />
           <span>
-            Drag the handle to reorder · size chips resize · trash removes · open{" "}
+            Drag to reorder · size chips ·{" "}
+            <Settings2 className="inline h-3 w-3" /> settings for filters,
+            density, pin · open{" "}
             <button
               type="button"
               className="font-semibold text-primary underline-offset-2 hover:underline"
@@ -144,7 +159,7 @@ export function WidgetBoard() {
             >
               Widgets
             </button>{" "}
-            for the full Fishbowl function table
+            to add Fishbowl functions
           </span>
         </div>
       )}
@@ -188,12 +203,14 @@ export function WidgetBoard() {
                 toast.message("Widget removed");
               }}
               onSize={(size) => setSize(placed.instanceId, size)}
+              onOpenConfig={() => setConfigOpenId(placed.instanceId)}
             />
           ))}
         </div>
       )}
 
       <WidgetCatalogPanel />
+      <WidgetConfigPanel />
     </div>
   );
 }
@@ -210,6 +227,7 @@ function WidgetCard({
   onDragEnd,
   onRemove,
   onSize,
+  onOpenConfig,
 }: {
   placed: PlacedWidget;
   index: number;
@@ -222,16 +240,22 @@ function WidgetCard({
   onDragEnd: () => void;
   onRemove: () => void;
   onSize: (s: WidgetSize) => void;
+  onOpenConfig: () => void;
 }) {
   const def = WIDGET_BY_ID[placed.widgetId];
+  const updateConfig = useWidgetLayoutStore((s) => s.updateConfig);
   if (!def) return null;
   const Icon = def.icon;
+  const cfg = placed.config;
+  const title = cfg.title.trim() || def.name;
+  const collapsed = cfg.collapsed;
 
   return (
     <section
       className={cn(
         "flex min-h-0 flex-col overflow-hidden rounded-xl border bg-bg-elevated shadow-sm transition-shadow",
         SIZE_SPAN[placed.size],
+        ACCENT_RING[cfg.accent],
         isDragging && "opacity-60 ring-2 ring-primary/40",
         isOver && "ring-2 ring-primary",
         editMode ? "border-primary/25" : "border-border",
@@ -239,6 +263,7 @@ function WidgetCard({
       onDragOver={editMode ? onDragOver : undefined}
       onDrop={editMode ? onDrop : undefined}
       data-widget-index={index}
+      data-widget-id={placed.widgetId}
     >
       <header className="flex items-center gap-2 border-b border-border bg-bg-subtle/50 px-3 py-2">
         {editMode && (
@@ -252,26 +277,54 @@ function WidgetCard({
             }}
             onDragEnd={onDragEnd}
             className="flex h-8 w-8 shrink-0 cursor-grab items-center justify-center rounded-md text-fg-muted hover:bg-bg-elevated hover:text-fg active:cursor-grabbing"
-            aria-label={`Drag ${def.name}`}
+            aria-label={`Drag ${title}`}
             title="Drag to reorder"
           >
             <GripVertical className="h-4 w-4" />
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() =>
+            updateConfig(placed.instanceId, { collapsed: !collapsed })
+          }
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-bg-elevated hover:text-fg"
+          aria-label={collapsed ? "Expand widget" : "Collapse widget"}
+          title={collapsed ? "Expand" : "Collapse"}
+        >
+          {collapsed ? (
+            <ChevronRight className="h-4 w-4" />
+          ) : (
+            <ChevronDown className="h-4 w-4" />
+          )}
+        </button>
+
         <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary-muted text-primary">
           <Icon className="h-3.5 w-3.5" />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold text-fg">
-            {def.name}
+          <div className="flex items-center gap-1.5 truncate text-sm font-semibold text-fg">
+            {cfg.pinned && (
+              <Pin
+                className="h-3 w-3 shrink-0 text-primary"
+                aria-label="Pinned"
+              />
+            )}
+            <span className="truncate">{title}</span>
           </div>
-          <div className="truncate text-[10px] text-fg-subtle">
-            {def.fishbowlFn}
-          </div>
+          {cfg.showMeta && (
+            <div className="truncate text-[10px] text-fg-subtle">
+              {def.fishbowlFn}
+              {cfg.statusFilter !== "all" ? ` · ${cfg.statusFilter}` : ""}
+              {cfg.sortBy !== "default" ? ` · sort ${cfg.sortBy}` : ""}
+            </div>
+          )}
         </div>
-        {editMode && (
-          <div className="flex shrink-0 items-center gap-0.5">
-            {def.sizes.map((s) => (
+
+        <div className="flex shrink-0 items-center gap-0.5">
+          {editMode &&
+            def.sizes.map((s) => (
               <button
                 key={s}
                 type="button"
@@ -287,20 +340,37 @@ function WidgetCard({
                 {s}
               </button>
             ))}
+          <button
+            type="button"
+            onClick={onOpenConfig}
+            className="flex h-8 w-8 items-center justify-center rounded-md text-fg-muted hover:bg-bg-elevated hover:text-fg"
+            aria-label={`Configure ${title}`}
+            title="Advanced settings"
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+          </button>
+          {editMode && (
             <button
               type="button"
               onClick={onRemove}
-              className="ml-0.5 flex h-8 w-8 items-center justify-center rounded-md text-fg-muted hover:bg-danger-bg hover:text-danger"
-              aria-label={`Remove ${def.name}`}
+              className="flex h-8 w-8 items-center justify-center rounded-md text-fg-muted hover:bg-danger-bg hover:text-danger"
+              aria-label={`Remove ${title}`}
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </header>
-      <div className="min-h-0 flex-1 p-3">
-        <WidgetBody widgetId={placed.widgetId} />
-      </div>
+      {!collapsed && (
+        <div
+          className={cn(
+            "min-h-0 flex-1",
+            cfg.density === "compact" ? "p-2" : "p-3",
+          )}
+        >
+          <WidgetBody widgetId={placed.widgetId} config={cfg} />
+        </div>
+      )}
     </section>
   );
 }

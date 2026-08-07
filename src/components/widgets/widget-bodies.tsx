@@ -46,7 +46,13 @@ import {
   useAppStore,
   type QuickFixResult,
 } from "@/store/app-store";
-import type { WidgetId } from "@/lib/widgets/catalog";
+import {
+  resolveConfig,
+  type WidgetConfig,
+  type WidgetId,
+  type WidgetSortBy,
+  type WidgetStatusFilter,
+} from "@/lib/widgets/catalog";
 
 const pieColors = [
   "var(--color-primary)",
@@ -79,9 +85,231 @@ const severityMeta: Record<
   watch: { label: "Watch", badge: "muted", bar: "bg-fg-subtle" },
 };
 
+const PRIORITY_RANK: Record<string, number> = {
+  Rush: 0,
+  High: 1,
+  Normal: 2,
+  Low: 3,
+};
+
 function notifyFix(result: QuickFixResult) {
   if (result.ok) toast.success(result.message);
   else toast.error(result.message);
+}
+
+function filterSalesOrders(
+  list: SalesOrder[],
+  filter: WidgetStatusFilter,
+): SalesOrder[] {
+  switch (filter) {
+    case "blocked":
+      return list.filter((s) => s.shortPick);
+    case "rush":
+      return list.filter(
+        (s) => s.priority === "Rush" || s.priority === "High",
+      );
+    case "open":
+      return list.filter((s) => s.status !== "Shipped");
+    case "issued":
+      return list.filter((s) => s.status === "Issued");
+    case "packed":
+      return list.filter((s) => s.status === "Packed");
+    case "critical":
+      return list.filter((s) => s.shortPick || s.priority === "Rush");
+    default:
+      return list;
+  }
+}
+
+function sortSalesOrders(
+  list: SalesOrder[],
+  sortBy: WidgetSortBy,
+  dir: "asc" | "desc",
+): SalesOrder[] {
+  if (sortBy === "default") return list;
+  const mul = dir === "asc" ? 1 : -1;
+  return [...list].sort((a, b) => {
+    let cmp = 0;
+    switch (sortBy) {
+      case "priority":
+        cmp =
+          (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9);
+        // priority rank is already low=first; invert mul so desc = Rush first
+        return dir === "desc" ? cmp : -cmp;
+      case "due":
+        cmp = a.dueDate.localeCompare(b.dueDate);
+        break;
+      case "value":
+        cmp = a.value - b.value;
+        break;
+      case "status":
+        cmp = a.status.localeCompare(b.status);
+        break;
+      case "name":
+        cmp = a.number.localeCompare(b.number);
+        break;
+      default:
+        return 0;
+    }
+    return cmp * mul;
+  });
+}
+
+function filterParts(list: Part[], filter: WidgetStatusFilter): Part[] {
+  switch (filter) {
+    case "critical":
+      return list.filter((p) => p.status === "critical");
+    case "blocked":
+      return list.filter(
+        (p) => p.status === "critical" || p.status === "low",
+      );
+    case "open":
+      return list.filter((p) => p.status !== "ok");
+    default:
+      return list;
+  }
+}
+
+function sortParts(
+  list: Part[],
+  sortBy: WidgetSortBy,
+  dir: "asc" | "desc",
+): Part[] {
+  if (sortBy === "default") return list;
+  const mul = dir === "asc" ? 1 : -1;
+  return [...list].sort((a, b) => {
+    let cmp = 0;
+    switch (sortBy) {
+      case "value":
+        cmp = a.unitCost * a.onHand - b.unitCost * b.onHand;
+        break;
+      case "name":
+        cmp = a.partNumber.localeCompare(b.partNumber);
+        break;
+      case "status":
+        cmp = a.status.localeCompare(b.status);
+        break;
+      case "priority":
+        cmp = a.available - b.available;
+        break;
+      default:
+        return 0;
+    }
+    return cmp * mul;
+  });
+}
+
+function filterPurchaseOrders(
+  list: PurchaseOrder[],
+  filter: WidgetStatusFilter,
+): PurchaseOrder[] {
+  switch (filter) {
+    case "blocked":
+    case "critical":
+      return list.filter(
+        (p) => p.status !== "Received" && p.expectedDate <= DEMO_AS_OF,
+      );
+    case "open":
+      return list.filter((p) => p.status !== "Received");
+    default:
+      return list;
+  }
+}
+
+function sortPurchaseOrders(
+  list: PurchaseOrder[],
+  sortBy: WidgetSortBy,
+  dir: "asc" | "desc",
+): PurchaseOrder[] {
+  if (sortBy === "default") return list;
+  const mul = dir === "asc" ? 1 : -1;
+  return [...list].sort((a, b) => {
+    let cmp = 0;
+    switch (sortBy) {
+      case "due":
+        cmp = a.expectedDate.localeCompare(b.expectedDate);
+        break;
+      case "value":
+        cmp = a.value - b.value;
+        break;
+      case "name":
+        cmp = a.number.localeCompare(b.number);
+        break;
+      case "status":
+        cmp = a.status.localeCompare(b.status);
+        break;
+      default:
+        return 0;
+    }
+    return cmp * mul;
+  });
+}
+
+function useOpsData() {
+  const salesOrders = useAppStore((s) => s.salesOrders);
+  const purchaseOrders = useAppStore((s) => s.purchaseOrders);
+  const parts = useAppStore((s) => s.parts);
+  const setModule = useAppStore((s) => s.setModule);
+  const setLlmOpen = useAppStore((s) => s.setLlmOpen);
+  const setTeamsOpen = useAppStore((s) => s.setTeamsOpen);
+  const clearShortPicks = useAppStore((s) => s.clearShortPicks);
+  const receiveDueDock = useAppStore((s) => s.receiveDueDock);
+  const restockCritical = useAppStore((s) => s.restockCritical);
+  const stageReadyToShip = useAppStore((s) => s.stageReadyToShip);
+  const startOpenPicks = useAppStore((s) => s.startOpenPicks);
+  const markSoStatus = useAppStore((s) => s.markSoStatus);
+  const restoreDemoData = useAppStore((s) => s.restoreDemoData);
+  const dataSource = useAppStore((s) => s.dataSource);
+  const fishbowl = useAppStore((s) => s.fishbowl);
+  const teamsAuth = useAppStore((s) => s.teamsAuth);
+
+  const blockers = useMemo(
+    () =>
+      buildBlockers({
+        salesOrders,
+        purchaseOrders,
+        parts,
+        clearShortPicks,
+        receiveDueDock,
+        restockCritical,
+        stageReadyToShip,
+        markSoStatus,
+        setModule,
+        setTeamsOpen,
+      }),
+    [
+      salesOrders,
+      purchaseOrders,
+      parts,
+      clearShortPicks,
+      receiveDueDock,
+      restockCritical,
+      stageReadyToShip,
+      markSoStatus,
+      setModule,
+      setTeamsOpen,
+    ],
+  );
+
+  return {
+    salesOrders,
+    purchaseOrders,
+    parts,
+    blockers,
+    setModule,
+    setLlmOpen,
+    setTeamsOpen,
+    clearShortPicks,
+    receiveDueDock,
+    restockCritical,
+    stageReadyToShip,
+    startOpenPicks,
+    markSoStatus,
+    restoreDemoData,
+    dataSource,
+    fishbowl,
+    teamsAuth,
+  };
 }
 
 function buildBlockers(args: {
@@ -185,8 +413,9 @@ function buildBlockers(args: {
       ownerRole: "Floor lead",
       actionLabel: packed ? "Ship now" : issued ? "Start pick" : "Advance pack",
       run: () => {
-        if (packed) notifyFix(stageReadyToShip(so.id));
-        else if (issued) {
+        if (packed) {
+          notifyFix(stageReadyToShip(so.id));
+        } else if (issued) {
           markSoStatus(so.id, "Picking");
           toast.success(`Started pick on ${so.number}`);
         } else if (so.status === "Picking") {
@@ -244,167 +473,160 @@ function buildBlockers(args: {
   return list.sort((a, b) => order[a.severity] - order[b.severity]);
 }
 
-function useOpsData() {
-  const salesOrders = useAppStore((s) => s.salesOrders);
-  const purchaseOrders = useAppStore((s) => s.purchaseOrders);
-  const parts = useAppStore((s) => s.parts);
-  const setModule = useAppStore((s) => s.setModule);
-  const setLlmOpen = useAppStore((s) => s.setLlmOpen);
-  const setTeamsOpen = useAppStore((s) => s.setTeamsOpen);
-  const clearShortPicks = useAppStore((s) => s.clearShortPicks);
-  const receiveDueDock = useAppStore((s) => s.receiveDueDock);
-  const restockCritical = useAppStore((s) => s.restockCritical);
-  const stageReadyToShip = useAppStore((s) => s.stageReadyToShip);
-  const startOpenPicks = useAppStore((s) => s.startOpenPicks);
-  const markSoStatus = useAppStore((s) => s.markSoStatus);
-  const restoreDemoData = useAppStore((s) => s.restoreDemoData);
-  const dataSource = useAppStore((s) => s.dataSource);
-  const fishbowl = useAppStore((s) => s.fishbowl);
-  const teamsAuth = useAppStore((s) => s.teamsAuth);
-  const updatePartQty = useAppStore((s) => s.updatePartQty);
-
-  const blockers = useMemo(
-    () =>
-      buildBlockers({
-        salesOrders,
-        purchaseOrders,
-        parts,
-        clearShortPicks,
-        receiveDueDock,
-        restockCritical,
-        stageReadyToShip,
-        markSoStatus,
-        setModule,
-        setTeamsOpen,
-      }),
-    [
-      salesOrders,
-      purchaseOrders,
-      parts,
-      clearShortPicks,
-      receiveDueDock,
-      restockCritical,
-      stageReadyToShip,
-      markSoStatus,
-      setModule,
-      setTeamsOpen,
-    ],
-  );
-
-  return {
-    salesOrders,
-    purchaseOrders,
-    parts,
-    setModule,
-    setLlmOpen,
-    setTeamsOpen,
-    clearShortPicks,
-    receiveDueDock,
-    restockCritical,
-    stageReadyToShip,
-    startOpenPicks,
-    markSoStatus,
-    restoreDemoData,
-    dataSource,
-    fishbowl,
-    teamsAuth,
-    updatePartQty,
-    blockers,
-  };
+function rowClass(density: WidgetConfig["density"]) {
+  return density === "compact" ? "py-1.5 text-xs" : "py-2 text-sm";
 }
 
-function PulseCard({
-  label,
-  value,
-  tone,
-  hint,
+export function WidgetBody({
+  widgetId,
+  config: configProp,
 }: {
-  label: string;
-  value: string;
-  tone: "danger" | "warning" | "success" | "muted";
-  hint: string;
+  widgetId: WidgetId;
+  config?: Partial<WidgetConfig> | null;
 }) {
-  const valueTone =
-    tone === "danger"
-      ? "text-danger"
-      : tone === "warning"
-        ? "text-warning"
-        : tone === "success"
-          ? "text-success"
-          : "text-fg";
-  return (
-    <div className="rounded-lg border border-border bg-bg p-3">
-      <div className="text-[11px] font-medium text-fg-muted">{label}</div>
-      <div
-        className={cn(
-          "mt-1 text-2xl font-semibold tabular tracking-tight",
-          valueTone,
-        )}
-      >
-        {value}
-      </div>
-      <div className="mt-0.5 text-[10px] text-fg-subtle">{hint}</div>
-    </div>
-  );
-}
-
-function ListTile({
-  children,
-  empty,
-}: {
-  children: ReactNode;
-  empty?: string;
-}) {
-  if (!children || (Array.isArray(children) && children.length === 0)) {
-    return (
-      <p className="py-4 text-center text-xs text-fg-muted">
-        {empty ?? "Nothing here"}
-      </p>
-    );
-  }
-  return <ul className="divide-y divide-border">{children}</ul>;
-}
-
-function ActionChip({
-  label,
-  onClick,
-  variant = "outline",
-}: {
-  label: string;
-  onClick: () => void;
-  variant?: "outline" | "default";
-}) {
-  return (
-    <Button size="sm" variant={variant} className="w-full" onClick={onClick}>
-      {label}
-      <ArrowRight className="h-3.5 w-3.5" />
-    </Button>
-  );
-}
-
-export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
+  const cfg = resolveConfig(configProp);
+  const limit = cfg.rowLimit;
+  const density = cfg.density;
+  const rc = rowClass(density);
   const d = useOpsData();
   const [partQuery, setPartQuery] = useState("");
 
   const blockedCount = d.blockers.filter((b) => b.severity === "blocked").length;
   const atRiskCount = d.blockers.filter((b) => b.severity === "at-risk").length;
-  const shortPicks = d.salesOrders.filter(
-    (s) => s.shortPick && s.status !== "Shipped",
+
+  const shortPicks = useMemo(
+    () =>
+      sortSalesOrders(
+        filterSalesOrders(
+          d.salesOrders.filter((s) => s.shortPick && s.status !== "Shipped"),
+          cfg.statusFilter === "all" ? "all" : cfg.statusFilter,
+        ),
+        cfg.sortBy,
+        cfg.sortDir,
+      ),
+    [d.salesOrders, cfg.statusFilter, cfg.sortBy, cfg.sortDir],
   );
-  const dockWaiting = d.purchaseOrders.filter(
-    (p) => p.status !== "Received" && p.expectedDate <= DEMO_AS_OF,
+
+  const dockWaiting = useMemo(
+    () =>
+      sortPurchaseOrders(
+        filterPurchaseOrders(
+          d.purchaseOrders.filter(
+            (p) => p.status !== "Received" && p.expectedDate <= DEMO_AS_OF,
+          ),
+          cfg.statusFilter,
+        ),
+        cfg.sortBy,
+        cfg.sortDir,
+      ),
+    [d.purchaseOrders, cfg.statusFilter, cfg.sortBy, cfg.sortDir],
   );
-  const readyToShip = d.salesOrders.filter((s) => s.status === "Packed");
-  const criticalParts = d.parts.filter((p) => p.status === "critical");
+
+  const readyToShip = useMemo(
+    () =>
+      sortSalesOrders(
+        filterSalesOrders(
+          d.salesOrders.filter((s) => s.status === "Packed"),
+          cfg.statusFilter === "all" ? "packed" : cfg.statusFilter,
+        ),
+        cfg.sortBy,
+        cfg.sortDir,
+      ),
+    [d.salesOrders, cfg.statusFilter, cfg.sortBy, cfg.sortDir],
+  );
+
+  const criticalParts = useMemo(
+    () =>
+      sortParts(
+        filterParts(
+          d.parts.filter((p) => p.status === "critical" || p.status === "low"),
+          cfg.statusFilter === "all" ? "critical" : cfg.statusFilter,
+        ).filter((p) =>
+          cfg.statusFilter === "all" ? p.status === "critical" : true,
+        ),
+        cfg.sortBy,
+        cfg.sortDir,
+      ),
+    [d.parts, cfg.statusFilter, cfg.sortBy, cfg.sortDir],
+  );
+
   const issuedClear = d.salesOrders.filter(
     (s) => s.status === "Issued" && !s.shortPick,
   );
-  const openSOs = d.salesOrders.filter((s) => s.status !== "Shipped");
-  const openPOs = d.purchaseOrders.filter((p) => p.status !== "Received");
-  const picks = d.salesOrders.filter(
-    (s) => s.status === "Issued" || s.status === "Picking",
+
+  const openSOs = useMemo(
+    () =>
+      sortSalesOrders(
+        filterSalesOrders(
+          d.salesOrders.filter((s) => s.status !== "Shipped"),
+          cfg.statusFilter,
+        ),
+        cfg.sortBy,
+        cfg.sortDir,
+      ),
+    [d.salesOrders, cfg.statusFilter, cfg.sortBy, cfg.sortDir],
   );
-  const entered = d.salesOrders.filter((s) => s.status === "Entered");
+
+  const openPOs = useMemo(
+    () =>
+      sortPurchaseOrders(
+        filterPurchaseOrders(
+          d.purchaseOrders.filter((p) => p.status !== "Received"),
+          cfg.statusFilter,
+        ),
+        cfg.sortBy,
+        cfg.sortDir,
+      ),
+    [d.purchaseOrders, cfg.statusFilter, cfg.sortBy, cfg.sortDir],
+  );
+
+  const picks = useMemo(
+    () =>
+      sortSalesOrders(
+        filterSalesOrders(
+          d.salesOrders.filter(
+            (s) => s.status === "Issued" || s.status === "Picking",
+          ),
+          cfg.statusFilter,
+        ),
+        cfg.sortBy,
+        cfg.sortDir,
+      ),
+    [d.salesOrders, cfg.statusFilter, cfg.sortBy, cfg.sortDir],
+  );
+
+  const entered = useMemo(
+    () =>
+      sortSalesOrders(
+        d.salesOrders.filter((s) => s.status === "Entered"),
+        cfg.sortBy,
+        cfg.sortDir,
+      ),
+    [d.salesOrders, cfg.sortBy, cfg.sortDir],
+  );
+
+  const inventoryRows = useMemo(
+    () =>
+      sortParts(
+        filterParts(d.parts, cfg.statusFilter),
+        cfg.sortBy,
+        cfg.sortDir,
+      ),
+    [d.parts, cfg.statusFilter, cfg.sortBy, cfg.sortDir],
+  );
+
+  const blockersShown = useMemo(() => {
+    let list = d.blockers;
+    if (cfg.statusFilter === "blocked") {
+      list = list.filter((b) => b.severity === "blocked");
+    } else if (cfg.statusFilter === "rush" || cfg.statusFilter === "critical") {
+      list = list.filter(
+        (b) => b.severity === "blocked" || b.severity === "at-risk",
+      );
+    }
+    return list.slice(0, limit);
+  }, [d.blockers, cfg.statusFilter, limit]);
+
   const firstBlocked = d.blockers.find((b) => b.severity === "blocked");
 
   const openAssistant = (prompt?: string) => {
@@ -420,15 +642,15 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
 
   const matchedParts = useMemo(() => {
     const q = partQuery.trim().toLowerCase();
-    if (!q) return d.parts.slice(0, 6);
+    if (!q) return d.parts.slice(0, limit);
     return d.parts
       .filter(
         (p) =>
           p.partNumber.toLowerCase().includes(q) ||
           p.description.toLowerCase().includes(q),
       )
-      .slice(0, 8);
-  }, [d.parts, partQuery]);
+      .slice(0, limit);
+  }, [d.parts, partQuery, limit]);
 
   const vendorRows = useMemo(() => {
     const map = new Map<string, { name: string; open: number; value: number }>();
@@ -442,8 +664,22 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
       cur.value += po.value;
       map.set(po.vendor, cur);
     }
-    return [...map.values()].sort((a, b) => b.open - a.open).slice(0, 6);
-  }, [openPOs]);
+    let rows = [...map.values()];
+    if (cfg.sortBy === "value") {
+      rows.sort((a, b) =>
+        cfg.sortDir === "asc" ? a.value - b.value : b.value - a.value,
+      );
+    } else if (cfg.sortBy === "name") {
+      rows.sort((a, b) =>
+        cfg.sortDir === "asc"
+          ? a.name.localeCompare(b.name)
+          : b.name.localeCompare(a.name),
+      );
+    } else {
+      rows.sort((a, b) => b.open - a.open);
+    }
+    return rows.slice(0, limit);
+  }, [openPOs, cfg.sortBy, cfg.sortDir, limit]);
 
   const customerRows = useMemo(() => {
     const map = new Map<
@@ -460,64 +696,64 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
       cur.value += so.value;
       map.set(so.customer, cur);
     }
-    return [...map.values()].sort((a, b) => b.open - a.open).slice(0, 6);
-  }, [openSOs]);
+    let rows = [...map.values()];
+    if (cfg.sortBy === "value") {
+      rows.sort((a, b) =>
+        cfg.sortDir === "asc" ? a.value - b.value : b.value - a.value,
+      );
+    } else {
+      rows.sort((a, b) => b.open - a.open);
+    }
+    return rows.slice(0, limit);
+  }, [openSOs, cfg.sortBy, cfg.sortDir, limit]);
 
   const workOrders = useMemo(
     () =>
       d.parts
         .filter((p) => p.abc === "A")
-        .slice(0, 5)
+        .slice(0, Math.max(limit, 5))
         .map((p, i) => ({
           id: `wo-${p.id}`,
           number: `WO-${2200 + i}`,
           part: p.partNumber,
           status: i % 3 === 0 ? "Released" : i % 3 === 1 ? "Started" : "Entered",
           qty: 10 + i * 4,
-        })),
-    [d.parts],
-  );
-
-  const bomRows = useMemo(
-    () =>
-      d.parts
-        .filter((p) => p.abc === "A")
-        .slice(0, 4)
-        .map((p, i) => ({
-          assembly: p.partNumber,
-          desc: p.description,
-          components: 4 + (i % 5),
-        })),
-    [d.parts],
+        }))
+        .slice(0, limit),
+    [d.parts, limit],
   );
 
   switch (widgetId) {
     case "pulse":
       return (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <PulseCard
+          <PulseMini
             label="Blocked now"
             value={String(blockedCount)}
             tone="danger"
             hint="Cannot ship / pick / receive"
+            compact={density === "compact"}
           />
-          <PulseCard
+          <PulseMini
             label="At risk"
             value={String(atRiskCount)}
             tone="warning"
             hint="Due soon or partial"
+            compact={density === "compact"}
           />
-          <PulseCard
+          <PulseMini
             label="Short picks"
             value={String(shortPicks.length)}
             tone="danger"
             hint="Shortage on open SOs"
+            compact={density === "compact"}
           />
-          <PulseCard
+          <PulseMini
             label="Ready to ship"
             value={String(readyToShip.length)}
             tone="success"
             hint="Packed · stage dock"
+            compact={density === "compact"}
           />
         </div>
       );
@@ -528,7 +764,10 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11px] text-fg-muted">
               {blockedCount} blocked · {atRiskCount} at risk ·{" "}
-              {dockWaiting.length} dock · {criticalParts.length} critical SKUs
+              {dockWaiting.length} dock ·{" "}
+              {d.parts.filter((p) => p.status === "critical").length} critical
+              SKUs
+              {cfg.statusFilter !== "all" ? ` · filter: ${cfg.statusFilter}` : ""}
             </p>
             {firstBlocked && (
               <Button size="sm" onClick={firstBlocked.run}>
@@ -538,11 +777,11 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
             )}
           </div>
           <ul className="divide-y divide-border rounded-lg border border-border">
-            {d.blockers.length === 0 && (
-              <li className="flex flex-col items-start gap-3 px-3 py-6 sm:flex-row sm:items-center">
+            {blockersShown.length === 0 && (
+              <li className="flex flex-col items-start gap-2 px-3 py-6 sm:flex-row sm:items-center">
                 <div className="flex items-center gap-2 text-sm text-fg-muted">
-                  <CheckCircle2 className="h-5 w-5 text-success" />
-                  Nothing blocked for {DEMO_AS_OF_LABEL}. Floor is clear.
+                  <CheckCircle2 className="h-4 w-4 text-success" />
+                  Nothing blocked for {DEMO_AS_OF_LABEL}
                 </div>
                 {d.dataSource === "demo" && (
                   <Button
@@ -550,7 +789,7 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
                     variant="outline"
                     onClick={() => {
                       d.restoreDemoData();
-                      toast.message("Demo data restored — blockers reloaded");
+                      toast.message("Demo data restored");
                     }}
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
@@ -559,12 +798,15 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
                 )}
               </li>
             )}
-            {d.blockers.map((b) => {
+            {blockersShown.map((b) => {
               const meta = severityMeta[b.severity];
               return (
                 <li
                   key={b.id}
-                  className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:gap-3"
+                  className={cn(
+                    "flex flex-col gap-2 px-3 sm:flex-row sm:items-center sm:gap-3",
+                    density === "compact" ? "py-2" : "py-3",
+                  )}
                 >
                   <div
                     className={cn(
@@ -627,9 +869,7 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
             <ClipboardList className="h-4 w-4" />
             Clear short picks
             {shortPicks.length > 0 && (
-              <span className="ml-0.5 rounded-full bg-danger/15 px-1.5 text-[10px] font-semibold tabular text-danger">
-                {shortPicks.length}
-              </span>
+              <CountPill tone="danger">{shortPicks.length}</CountPill>
             )}
           </Button>
           <Button
@@ -641,9 +881,7 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
             <Truck className="h-4 w-4" />
             Receive dock
             {dockWaiting.length > 0 && (
-              <span className="ml-0.5 rounded-full bg-warning/20 px-1.5 text-[10px] font-semibold tabular text-warning">
-                {dockWaiting.length}
-              </span>
+              <CountPill tone="warning">{dockWaiting.length}</CountPill>
             )}
           </Button>
           <Button
@@ -655,9 +893,7 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
             <ScanLine className="h-4 w-4" />
             Restock critical
             {criticalParts.length > 0 && (
-              <span className="ml-0.5 rounded-full bg-danger/15 px-1.5 text-[10px] font-semibold tabular text-danger">
-                {criticalParts.length}
-              </span>
+              <CountPill tone="danger">{criticalParts.length}</CountPill>
             )}
           </Button>
           <Button
@@ -669,9 +905,7 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
             <PackageCheck className="h-4 w-4" />
             Stage ready-to-ship
             {readyToShip.length > 0 && (
-              <span className="ml-0.5 rounded-full bg-success/15 px-1.5 text-[10px] font-semibold tabular text-success">
-                {readyToShip.length}
-              </span>
+              <CountPill tone="success">{readyToShip.length}</CountPill>
             )}
           </Button>
           <Button
@@ -683,9 +917,7 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
             <Play className="h-4 w-4" />
             Start open picks
             {issuedClear.length > 0 && (
-              <span className="ml-0.5 rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold tabular text-primary">
-                {issuedClear.length}
-              </span>
+              <CountPill tone="primary">{issuedClear.length}</CountPill>
             )}
           </Button>
           {d.dataSource === "demo" && (
@@ -744,8 +976,8 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
       return (
         <div>
           <ListTile empty="No open sales orders">
-            {openSOs.slice(0, 6).map((s) => (
-              <li key={s.id} className="flex items-center gap-2 py-2 text-sm">
+            {openSOs.slice(0, limit).map((s) => (
+              <li key={s.id} className={cn("flex items-center gap-2", rc)}>
                 <AvailabilityDot state={s.shortPick ? "red" : "green"} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{s.number}</div>
@@ -773,8 +1005,8 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
       return (
         <div>
           <ListTile empty="No open POs">
-            {openPOs.slice(0, 6).map((p) => (
-              <li key={p.id} className="flex items-center gap-2 py-2 text-sm">
+            {openPOs.slice(0, limit).map((p) => (
+              <li key={p.id} className={cn("flex items-center gap-2", rc)}>
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{p.number}</div>
                   <div className="truncate text-xs text-fg-muted">
@@ -798,8 +1030,8 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
     case "active-picks":
       return (
         <ListTile empty="No active picks">
-          {picks.slice(0, 6).map((s) => (
-            <li key={s.id} className="flex items-center gap-2 py-2 text-sm">
+          {picks.slice(0, limit).map((s) => (
+            <li key={s.id} className={cn("flex items-center gap-2", rc)}>
               <AvailabilityDot
                 state={
                   s.shortPick
@@ -825,10 +1057,10 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
       return (
         <div>
           <ListTile empty="No short picks">
-            {shortPicks.slice(0, 6).map((s) => (
+            {shortPicks.slice(0, limit).map((s) => (
               <li
                 key={s.id}
-                className="flex items-center justify-between gap-2 py-2 text-sm"
+                className={cn("flex items-center justify-between gap-2", rc)}
               >
                 <div className="min-w-0">
                   <div className="truncate font-medium">{s.number}</div>
@@ -853,7 +1085,7 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
                 className="w-full"
                 onClick={() => runBulk(() => d.clearShortPicks())}
               >
-                Clear all shorts ({shortPicks.length})
+                Clear all short picks
               </Button>
             </div>
           )}
@@ -865,10 +1097,10 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
       return (
         <div>
           <ListTile empty="Nothing packed">
-            {readyToShip.slice(0, 6).map((s) => (
+            {readyToShip.slice(0, limit).map((s) => (
               <li
                 key={s.id}
-                className="flex items-center justify-between gap-2 py-2 text-sm"
+                className={cn("flex items-center justify-between gap-2", rc)}
               >
                 <div className="min-w-0">
                   <div className="truncate font-medium">{s.number}</div>
@@ -893,7 +1125,7 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
                 className="w-full"
                 onClick={() => runBulk(() => d.stageReadyToShip())}
               >
-                Stage all ({readyToShip.length})
+                Stage all ready-to-ship
               </Button>
             </div>
           )}
@@ -904,20 +1136,19 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
       return (
         <div>
           <ListTile empty="Dock is clear">
-            {dockWaiting.slice(0, 6).map((p) => (
+            {dockWaiting.slice(0, limit).map((p) => (
               <li
                 key={p.id}
-                className="flex items-center justify-between gap-2 py-2 text-sm"
+                className={cn("flex items-center justify-between gap-2", rc)}
               >
                 <div className="min-w-0">
                   <div className="truncate font-medium">{p.number}</div>
                   <div className="truncate text-xs text-fg-muted">
-                    {p.vendor} · expected {p.expectedDate}
+                    {p.vendor} · exp {p.expectedDate}
                   </div>
                 </div>
                 <Button
                   size="sm"
-                  variant="outline"
                   onClick={() => notifyFix(d.receiveDueDock(p.id))}
                 >
                   Receive
@@ -932,7 +1163,7 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
                 className="w-full"
                 onClick={() => runBulk(() => d.receiveDueDock())}
               >
-                Receive all dock ({dockWaiting.length})
+                Receive all due dock
               </Button>
             </div>
           )}
@@ -943,10 +1174,10 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
       return (
         <div>
           <ListTile empty="No critical SKUs">
-            {criticalParts.slice(0, 6).map((p) => (
+            {criticalParts.slice(0, limit).map((p) => (
               <li
                 key={p.id}
-                className="flex items-center justify-between gap-2 py-2 text-sm"
+                className={cn("flex items-center justify-between gap-2", rc)}
               >
                 <div className="min-w-0">
                   <div className="truncate font-medium">{p.partNumber}</div>
@@ -970,9 +1201,9 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
     case "inventory-browser":
       return (
         <div>
-          <ListTile>
-            {d.parts.slice(0, 8).map((p) => (
-              <li key={p.id} className="flex items-center gap-2 py-1.5 text-sm">
+          <ListTile empty="No parts">
+            {inventoryRows.slice(0, limit).map((p) => (
+              <li key={p.id} className={cn("flex items-center gap-2", rc)}>
                 <AvailabilityDot
                   state={
                     p.status === "critical"
@@ -989,7 +1220,7 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
                   </div>
                 </div>
                 <span className="tabular text-xs text-fg-muted">
-                  {p.available}
+                  {p.onHand} {p.uom}
                 </span>
               </li>
             ))}
@@ -1010,27 +1241,18 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
             value={partQuery}
             onChange={(e) => setPartQuery(e.target.value)}
             placeholder="Part # or description…"
+            className="h-9"
             aria-label="Search parts"
           />
           <ListTile empty="No matches">
             {matchedParts.map((p) => (
-              <li key={p.id} className="flex items-center gap-2 py-1.5 text-sm">
+              <li key={p.id} className={cn("flex items-center gap-2", rc)}>
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{p.partNumber}</div>
                   <div className="truncate text-xs text-fg-muted">
                     {p.location} · {p.available} avail
                   </div>
                 </div>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    d.setModule("inventory");
-                    toast.message(`Opened inventory for ${p.partNumber}`);
-                  }}
-                >
-                  Open
-                </Button>
               </li>
             ))}
           </ListTile>
@@ -1040,98 +1262,87 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
     case "locations": {
       const roots = locationTree ?? [];
       return (
-        <div>
-          <ListTile empty="No locations">
-            {roots.slice(0, 5).map((loc) => (
-              <li key={loc.id} className="py-2 text-sm">
-                <div className="font-medium">{loc.name}</div>
-                <div className="text-xs text-fg-muted">
-                  {loc.type} · {loc.skus} SKUs · {loc.qty} units
+        <ListTile empty="No locations">
+          {roots.slice(0, limit).map((loc) => (
+            <li key={loc.id} className={cn("flex items-center gap-2", rc)}>
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">{loc.name}</div>
+                <div className="truncate text-xs text-fg-muted">
+                  {loc.type} · {loc.skus} SKUs · {loc.qty} qty
                 </div>
-              </li>
-            ))}
-          </ListTile>
-          <div className="mt-2">
-            <ActionChip
-              label="Location tree"
-              onClick={() => d.setModule("locations")}
-            />
-          </div>
-        </div>
+              </div>
+            </li>
+          ))}
+        </ListTile>
       );
     }
-
-    case "transfers":
-      return (
-        <div className="space-y-2">
-          <p className="text-xs text-fg-muted">
-            Move stock between bins (Fishbowl Transfer Order).
-          </p>
-          <div className="rounded-lg border border-border bg-bg p-3 text-xs">
-            <div className="font-medium text-fg">Suggested moves</div>
-            <ul className="mt-2 space-y-1.5 text-fg-muted">
-              {criticalParts.slice(0, 3).map((p) => (
-                <li key={p.id}>
-                  {p.partNumber}: Overflow → {p.locationGroup}
-                </li>
-              ))}
-              {criticalParts.length === 0 && (
-                <li>No urgent transfers needed</li>
-              )}
-            </ul>
-          </div>
-          <ActionChip
-            label="Open locations"
-            onClick={() => d.setModule("locations")}
-          />
-        </div>
-      );
 
     case "cycle-count":
       return (
         <div className="space-y-2">
           <p className="text-xs text-fg-muted">
-            Count queue for A-items and critical SKUs.
+            Suggested A-class bins for today's count
           </p>
-          <ListTile empty="No count tasks">
-            {[...criticalParts, ...d.parts.filter((p) => p.abc === "A")]
-              .slice(0, 5)
+          <ListTile empty="Nothing queued">
+            {criticalParts.slice(0, Math.min(3, limit)).map((p) => (
+              <li key={p.id} className={cn("flex items-center gap-2", rc)}>
+                <ClipboardList className="h-3.5 w-3.5 text-fg-subtle" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">{p.location}</div>
+                  <div className="truncate text-xs text-fg-muted">
+                    {p.partNumber} · on hand {p.onHand}
+                  </div>
+                </div>
+                <Badge variant="muted">ABC {p.abc}</Badge>
+              </li>
+            ))}
+            {d.parts
+              .filter((p) => p.abc === "A" && p.status === "ok")
+              .slice(0, Math.max(0, limit - Math.min(3, criticalParts.length)))
               .map((p) => (
-                <li
-                  key={`cc-${p.id}`}
-                  className="flex items-center justify-between py-2 text-sm"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate font-medium">{p.partNumber}</div>
+                <li key={p.id} className={cn("flex items-center gap-2", rc)}>
+                  <ClipboardList className="h-3.5 w-3.5 text-fg-subtle" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">{p.location}</div>
                     <div className="truncate text-xs text-fg-muted">
-                      {p.location} · on hand {p.onHand}
+                      {p.partNumber}
                     </div>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      d.updatePartQty(p.id, p.onHand);
-                      toast.success(`Counted ${p.partNumber} — matched on hand`);
-                    }}
-                  >
-                    Count OK
-                  </Button>
+                  <Badge variant="muted">A</Badge>
                 </li>
               ))}
           </ListTile>
         </div>
       );
 
+    case "transfers":
+      return (
+        <div className="space-y-2 text-sm">
+          <p className="text-xs text-fg-muted">
+            Move stock between Main WH and Overflow to clear shorts
+          </p>
+          <Button
+            size="sm"
+            className="w-full"
+            onClick={() => {
+              d.setModule("locations");
+              toast.message("Open locations to transfer bins");
+            }}
+          >
+            Plan transfer
+          </Button>
+        </div>
+      );
+
     case "work-orders":
       return (
-        <ListTile empty="No work orders">
+        <ListTile empty="No open work orders">
           {workOrders.map((wo) => (
-            <li key={wo.id} className="flex items-center gap-2 py-2 text-sm">
+            <li key={wo.id} className={cn("flex items-center gap-2", rc)}>
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{wo.number}</div>
                 <div className="truncate text-xs text-fg-muted">
-                  {wo.part} · qty {wo.qty} · {wo.status}
+                  {wo.part} · qty {wo.qty}
                 </div>
               </div>
               <Badge variant="muted">{wo.status}</Badge>
@@ -1144,97 +1355,42 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
       return (
         <div className="space-y-2">
           <p className="text-xs text-fg-muted">
-            Start or finish builds against open work orders.
+            Release next A-class builds for the floor
           </p>
-          {workOrders.slice(0, 3).map((wo) => (
-            <div
-              key={wo.id}
-              className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"
-            >
-              <div className="min-w-0 text-sm">
-                <div className="font-medium">{wo.number}</div>
-                <div className="text-xs text-fg-muted">{wo.part}</div>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() =>
-                  toast.success(
-                    wo.status === "Started"
-                      ? `Finished ${wo.number}`
-                      : `Started ${wo.number}`,
-                  )
-                }
-              >
-                {wo.status === "Started" ? "Finish" : "Start"}
-              </Button>
-            </div>
-          ))}
+          <Button
+            size="sm"
+            className="w-full"
+            onClick={() => toast.success("Build WO-2200 released (demo)")}
+          >
+            Release next build
+          </Button>
         </div>
       );
 
     case "bom":
       return (
-        <ListTile empty="No BOMs">
-          {bomRows.map((b) => (
-            <li key={b.assembly} className="py-2 text-sm">
-              <div className="font-medium">{b.assembly}</div>
-              <div className="text-xs text-fg-muted">
-                {b.desc} · {b.components} components
-              </div>
-            </li>
-          ))}
-        </ListTile>
-      );
-
-    case "vendors":
-      return (
-        <ListTile empty="No open vendor activity">
-          {vendorRows.map((v) => (
-            <li
-              key={v.name}
-              className="flex items-center justify-between py-2 text-sm"
-            >
-              <div className="min-w-0">
-                <div className="truncate font-medium">{v.name}</div>
-                <div className="text-xs text-fg-muted">{v.open} open POs</div>
-              </div>
-              <span className="tabular text-xs">
-                {formatCurrency(v.value)}
-              </span>
-            </li>
-          ))}
-        </ListTile>
-      );
-
-    case "customers":
-      return (
-        <ListTile empty="No open customer activity">
-          {customerRows.map((c) => (
-            <li
-              key={c.name}
-              className="flex items-center justify-between py-2 text-sm"
-            >
-              <div className="min-w-0">
-                <div className="truncate font-medium">{c.name}</div>
-                <div className="text-xs text-fg-muted">{c.open} open SOs</div>
-              </div>
-              <span className="tabular text-xs">
-                {formatCurrency(c.value)}
-              </span>
-            </li>
-          ))}
-        </ListTile>
+        <div className="space-y-2">
+          <p className="text-xs text-fg-muted">
+            Lookup assembly components (demo BOM)
+          </p>
+          <ul className="divide-y divide-border rounded-lg border border-border text-sm">
+            {["Frame kit", "Drivetrain", "Brakes", "Wheels"].map((line) => (
+              <li key={line} className={cn("px-3", rc)}>
+                {line}
+              </li>
+            ))}
+          </ul>
+        </div>
       );
 
     case "issue-orders":
       return (
         <div>
-          <ListTile empty="Nothing to issue">
-            {entered.slice(0, 5).map((s) => (
+          <ListTile empty="No entered orders">
+            {entered.slice(0, limit).map((s) => (
               <li
                 key={s.id}
-                className="flex items-center justify-between gap-2 py-2 text-sm"
+                className={cn("flex items-center justify-between gap-2", rc)}
               >
                 <div className="min-w-0">
                   <div className="truncate font-medium">{s.number}</div>
@@ -1244,7 +1400,6 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
                 </div>
                 <Button
                   size="sm"
-                  variant="outline"
                   onClick={() => {
                     d.markSoStatus(s.id, "Issued");
                     toast.success(`Issued ${s.number}`);
@@ -1262,30 +1417,18 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
       return (
         <div className="space-y-2">
           <p className="text-xs text-fg-muted">
-            Create or expedite purchase orders for critical stock.
+            Draft PO from critical / low stock
           </p>
-          <ActionChip
-            label="Go to Purchasing"
+          <Button
+            size="sm"
+            className="w-full"
             onClick={() => {
               d.setModule("purchasing");
-              toast.message("Open Purchase Orders to create a PO");
+              toast.message("Open purchasing to create PO");
             }}
-          />
-          {criticalParts[0] && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="w-full"
-              onClick={() => {
-                d.setModule("purchasing");
-                toast.message(
-                  `Suggested PO for ${criticalParts[0].partNumber}`,
-                );
-              }}
-            >
-              Expedite for {criticalParts[0].partNumber}
-            </Button>
-          )}
+          >
+            Create PO
+          </Button>
         </div>
       );
 
@@ -1293,34 +1436,18 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
       return (
         <div className="space-y-2">
           <p className="text-xs text-fg-muted">
-            Adjust on-hand for a low or critical SKU.
+            Post cycle variance or qty correction
           </p>
-          {criticalParts.slice(0, 3).map((p) => (
-            <div
-              key={p.id}
-              className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-sm"
-            >
-              <div className="min-w-0">
-                <div className="font-medium">{p.partNumber}</div>
-                <div className="text-xs text-fg-muted">
-                  On hand {p.onHand}
-                </div>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  d.updatePartQty(p.id, p.reorderPoint * 2);
-                  toast.success(`Adjusted ${p.partNumber} to 2× ROP`);
-                }}
-              >
-                Adjust
-              </Button>
-            </div>
-          ))}
-          {criticalParts.length === 0 && (
-            <p className="text-xs text-fg-muted">No critical adjustments needed</p>
-          )}
+          <Button
+            size="sm"
+            className="w-full"
+            onClick={() => {
+              d.setModule("inventory");
+              toast.message("Open inventory to adjust qty");
+            }}
+          >
+            Adjust qty
+          </Button>
         </div>
       );
 
@@ -1328,47 +1455,89 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
       return (
         <div className="space-y-2">
           <p className="text-xs text-fg-muted">
-            Return merchandise — demo queue for open customers.
+            Customer returns — inspect and restock
           </p>
-          <ListTile empty="No open RMAs">
-            {customerRows.slice(0, 3).map((c, i) => (
-              <li key={c.name} className="py-2 text-sm">
-                <div className="font-medium">RMA-{4100 + i}</div>
-                <div className="text-xs text-fg-muted">
-                  {c.name} · awaiting inspection
-                </div>
-              </li>
-            ))}
-          </ListTile>
+          <Button
+            size="sm"
+            variant="outline"
+            className="w-full"
+            onClick={() => toast.message("RMA intake (demo)")}
+          >
+            New RMA
+          </Button>
         </div>
+      );
+
+    case "vendors":
+      return (
+        <ListTile empty="No vendor activity">
+          {vendorRows.map((v) => (
+            <li
+              key={v.name}
+              className={cn("flex items-center justify-between gap-2", rc)}
+            >
+              <div className="min-w-0">
+                <div className="truncate font-medium">{v.name}</div>
+                <div className="text-xs text-fg-muted">{v.open} open POs</div>
+              </div>
+              <span className="tabular text-xs font-medium">
+                {formatCurrency(v.value)}
+              </span>
+            </li>
+          ))}
+        </ListTile>
+      );
+
+    case "customers":
+      return (
+        <ListTile empty="No open customers">
+          {customerRows.map((c) => (
+            <li
+              key={c.name}
+              className={cn("flex items-center justify-between gap-2", rc)}
+            >
+              <div className="min-w-0">
+                <div className="truncate font-medium">{c.name}</div>
+                <div className="text-xs text-fg-muted">{c.open} open SOs</div>
+              </div>
+              <span className="tabular text-xs font-medium">
+                {formatCurrency(c.value)}
+              </span>
+            </li>
+          ))}
+        </ListTile>
       );
 
     case "kpis":
       return (
         <div className="grid grid-cols-2 gap-2">
-          <PulseCard
+          <PulseMini
             label="Inv value"
             value={`$${(kpis.inventoryValue / 1_000_000).toFixed(2)}M`}
             tone="muted"
-            hint="Total inventory"
+            hint="On hand"
+            compact={density === "compact"}
           />
-          <PulseCard
+          <PulseMini
             label="Days on hand"
             value={String(kpis.avgDaysInInventory)}
             tone="muted"
             hint="Average"
+            compact={density === "compact"}
           />
-          <PulseCard
+          <PulseMini
             label="Fill rate"
             value={`${kpis.fillRate}%`}
             tone="success"
-            hint="Order fill"
+            hint="YTD"
+            compact={density === "compact"}
           />
-          <PulseCard
-            label="Open SOs"
-            value={String(openSOs.length)}
+          <PulseMini
+            label="Open WOs"
+            value={String(kpis.openWorkOrders)}
             tone="warning"
-            hint="Not shipped"
+            hint="Manufacturing"
+            compact={density === "compact"}
           />
         </div>
       );
@@ -1379,7 +1548,7 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
           <p className="mb-2 text-xs text-fg-muted">
             Jan–Aug 2026 · as of {DEMO_AS_OF_LABEL}
           </p>
-          <div className="h-44 w-full min-w-0">
+          <div className={cn("w-full min-w-0", density === "compact" ? "h-36" : "h-44")}>
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart
                 data={inventoryValueYtd}
@@ -1445,15 +1614,15 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
       return (
         <div>
           <p className="mb-2 text-xs text-fg-muted">August 2026 MTD ($k)</p>
-          <div className="h-36">
+          <div className={density === "compact" ? "h-28" : "h-36"}>
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
                   data={stockLossData}
                   dataKey="value"
                   nameKey="name"
-                  innerRadius={36}
-                  outerRadius={56}
+                  innerRadius={density === "compact" ? 28 : 36}
+                  outerRadius={density === "compact" ? 48 : 58}
                   paddingAngle={2}
                   isAnimationActive={false}
                 >
@@ -1481,7 +1650,7 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
                 <span className="flex items-center gap-2">
                   <span
                     className="h-2 w-2 rounded-full"
-                    style={{ background: pieColors[i] }}
+                    style={{ background: pieColors[i % pieColors.length] }}
                   />
                   {row.name}
                 </span>
@@ -1496,22 +1665,19 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
 
     case "reports":
       return (
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="flex flex-wrap gap-1.5">
           {[
-            "Inventory valuation",
-            "Open SO aging",
-            "PO receiving",
-            "Stock status",
-            "Pick performance",
-            "Vendor scorecard",
-          ].map((r) => (
+            "What is blocked today?",
+            "Show items below reorder point",
+            "Which picks can complete now?",
+          ].map((q) => (
             <button
-              key={r}
+              key={q}
               type="button"
-              onClick={() => toast.message(`${r} — open in Reports (demo)`)}
-              className="rounded-lg border border-border bg-bg px-3 py-2 text-left text-xs font-medium text-fg transition-colors hover:border-primary hover:bg-primary-muted"
+              onClick={() => openAssistant(q)}
+              className="rounded-full border border-border bg-bg px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:border-primary hover:text-primary"
             >
-              {r}
+              {q}
             </button>
           ))}
         </div>
@@ -1519,37 +1685,27 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
 
     case "connections":
       return (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-            <div>
-              <div className="text-sm font-medium">Fishbowl</div>
-              <div className="text-xs text-fg-muted">
-                {d.fishbowl.connected
-                  ? d.fishbowl.userFullName ?? "Connected"
-                  : "Demo data"}
-              </div>
-            </div>
+        <div className="space-y-2 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-fg-muted">Fishbowl</span>
             <Badge variant={d.fishbowl.connected ? "success" : "muted"}>
               {d.fishbowl.connected ? "Live" : "Demo"}
             </Badge>
           </div>
-          <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-            <div>
-              <div className="text-sm font-medium">Teams</div>
-              <div className="text-xs text-fg-muted">
-                {d.teamsAuth.connected
-                  ? d.teamsAuth.displayName
-                  : "Not signed in"}
-              </div>
-            </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-fg-muted">Teams</span>
             <Badge variant={d.teamsAuth.connected ? "teams" : "muted"}>
-              {d.teamsAuth.connected ? "Live" : "Off"}
+              {d.teamsAuth.connected ? "Signed in" : "Demo"}
             </Badge>
           </div>
-          <ActionChip
-            label="Manage connections"
+          <Button
+            size="sm"
+            variant="outline"
+            className="w-full"
             onClick={() => d.setModule("connections")}
-          />
+          >
+            Manage connections
+          </Button>
         </div>
       );
 
@@ -1557,16 +1713,13 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
       return (
         <div className="space-y-2">
           <p className="text-xs text-fg-muted">
-            Coordinate shorts and dock delays in #warehouse-ops.
+            Coordinate shorts and dock with the floor
           </p>
           <Button
             size="sm"
             variant="teams"
             className="w-full"
-            onClick={() => {
-              d.setTeamsOpen(true);
-              toast.message("Teams panel open");
-            }}
+            onClick={() => d.setTeamsOpen(true)}
           >
             Open Teams
           </Button>
@@ -1575,10 +1728,121 @@ export function WidgetBody({ widgetId }: { widgetId: WidgetId }) {
 
     default:
       return (
-        <div className="flex items-center gap-2 py-4 text-sm text-fg-muted">
+        <div className="flex items-center gap-2 text-xs text-fg-muted">
           <AlertTriangle className="h-4 w-4" />
-          Widget not implemented
+          Widget not available
         </div>
       );
   }
+}
+
+function PulseMini({
+  label,
+  value,
+  tone,
+  hint,
+  compact,
+}: {
+  label: string;
+  value: string;
+  tone: "danger" | "warning" | "success" | "muted";
+  hint: string;
+  compact?: boolean;
+}) {
+  const valueTone =
+    tone === "danger"
+      ? "text-danger"
+      : tone === "warning"
+        ? "text-warning"
+        : tone === "success"
+          ? "text-success"
+          : "text-fg";
+  return (
+    <div
+      className={cn(
+        "rounded-lg border border-border bg-bg",
+        compact ? "p-2" : "p-3",
+      )}
+    >
+      <div className="text-[11px] font-medium text-fg-muted">{label}</div>
+      <div
+        className={cn(
+          "mt-0.5 font-semibold tabular tracking-tight",
+          compact ? "text-xl" : "text-2xl",
+          valueTone,
+        )}
+      >
+        {value}
+      </div>
+      <div className="mt-0.5 text-[10px] text-fg-subtle">{hint}</div>
+    </div>
+  );
+}
+
+function CountPill({
+  children,
+  tone,
+}: {
+  children: ReactNode;
+  tone: "danger" | "warning" | "success" | "primary";
+}) {
+  const cls =
+    tone === "danger"
+      ? "bg-danger/15 text-danger"
+      : tone === "warning"
+        ? "bg-warning/20 text-warning"
+        : tone === "success"
+          ? "bg-success/15 text-success"
+          : "bg-primary/15 text-primary";
+  return (
+    <span
+      className={cn(
+        "ml-0.5 rounded-full px-1.5 text-[10px] font-semibold tabular",
+        cls,
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+function ListTile({
+  children,
+  empty,
+}: {
+  children: ReactNode;
+  empty: string;
+}) {
+  const arr = Array.isArray(children) ? children : [children];
+  const has = arr.some(Boolean) && arr.flat().filter(Boolean).length > 0;
+  // children may be array of elements — count React nodes that are truthy
+  const count = (Array.isArray(children) ? children : [children]).filter(
+    Boolean,
+  ).length;
+  if (count === 0) {
+    return (
+      <div className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-xs text-fg-muted">
+        {empty}
+      </div>
+    );
+  }
+  // When map returns empty array, children is empty array
+  if (Array.isArray(children) && children.length === 0) {
+    return (
+      <div className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-xs text-fg-muted">
+        {empty}
+      </div>
+    );
+  }
+  void has;
+  return <ul className="divide-y divide-border">{children}</ul>;
+}
+
+function ActionChip({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <Button size="sm" variant="outline" className="w-full" onClick={onClick}>
+      {label}
+      <ArrowRight className="h-3.5 w-3.5" />
+    </Button>
+  );
 }

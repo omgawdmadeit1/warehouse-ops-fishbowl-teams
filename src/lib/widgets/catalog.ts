@@ -12,7 +12,6 @@ import {
   FileText,
   Gauge,
   Hammer,
-  LayoutGrid,
   MapPin,
   MessageSquare,
   Package,
@@ -21,7 +20,6 @@ import {
   PackageSearch,
   PackageX,
   PieChart,
-  Play,
   Receipt,
   RotateCcw,
   ScanLine,
@@ -81,6 +79,71 @@ export type WidgetCategory =
   | "Reports"
   | "System";
 
+export type WidgetDensity = "comfortable" | "compact";
+
+export type WidgetSortBy =
+  | "default"
+  | "priority"
+  | "due"
+  | "value"
+  | "status"
+  | "name";
+
+export type WidgetStatusFilter =
+  | "all"
+  | "blocked"
+  | "rush"
+  | "critical"
+  | "open"
+  | "packed"
+  | "issued";
+
+export type WidgetAccent =
+  | "none"
+  | "primary"
+  | "danger"
+  | "warning"
+  | "success"
+  | "teams";
+
+/** Advanced per-instance options (saved with layout). */
+export type WidgetConfig = {
+  /** Override catalog title for this instance */
+  title: string;
+  density: WidgetDensity;
+  /** Max rows in list-style widgets (3–15) */
+  rowLimit: number;
+  sortBy: WidgetSortBy;
+  sortDir: "asc" | "desc";
+  statusFilter: WidgetStatusFilter;
+  collapsed: boolean;
+  pinned: boolean;
+  /** Show Fishbowl function subtitle under title */
+  showMeta: boolean;
+  accent: WidgetAccent;
+};
+
+export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
+  title: "",
+  density: "comfortable",
+  rowLimit: 6,
+  sortBy: "default",
+  sortDir: "desc",
+  statusFilter: "all",
+  collapsed: false,
+  pinned: false,
+  showMeta: true,
+  accent: "none",
+};
+
+export function resolveConfig(
+  partial?: Partial<WidgetConfig> | null,
+): WidgetConfig {
+  const merged = { ...DEFAULT_WIDGET_CONFIG, ...(partial ?? {}) };
+  const rowLimit = Math.min(15, Math.max(3, Number(merged.rowLimit) || 6));
+  return { ...merged, rowLimit };
+}
+
 export type WidgetDef = {
   id: WidgetId;
   name: string;
@@ -91,13 +154,24 @@ export type WidgetDef = {
   defaultSize: WidgetSize;
   sizes: WidgetSize[];
   icon: LucideIcon;
+  /** Which advanced options apply to this widget */
+  configOptions: {
+    rows: boolean;
+    sort: boolean;
+    filter: boolean;
+  };
 };
 
 export type PlacedWidget = {
   instanceId: string;
   widgetId: WidgetId;
   size: WidgetSize;
+  config: WidgetConfig;
 };
+
+const listOpts = { rows: true, sort: true, filter: true };
+const chartOpts = { rows: false, sort: false, filter: false };
+const actionOpts = { rows: false, sort: false, filter: false };
 
 export const WIDGET_CATALOG: WidgetDef[] = [
   {
@@ -109,6 +183,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     defaultSize: "full",
     sizes: ["md", "lg", "full"],
     icon: Gauge,
+    configOptions: chartOpts,
   },
   {
     id: "blockers",
@@ -119,6 +194,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     defaultSize: "full",
     sizes: ["lg", "full"],
     icon: AlertTriangle,
+    configOptions: { rows: true, sort: false, filter: true },
   },
   {
     id: "quick-fix",
@@ -129,6 +205,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     defaultSize: "full",
     sizes: ["md", "full"],
     icon: Zap,
+    configOptions: actionOpts,
   },
   {
     id: "ops-ai",
@@ -139,6 +216,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     defaultSize: "full",
     sizes: ["md", "full"],
     icon: Sparkles,
+    configOptions: actionOpts,
   },
   {
     id: "short-picks",
@@ -149,6 +227,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     defaultSize: "md",
     sizes: ["sm", "md", "lg"],
     icon: PackageX,
+    configOptions: listOpts,
   },
   {
     id: "open-sales",
@@ -159,6 +238,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     defaultSize: "md",
     sizes: ["sm", "md", "lg"],
     icon: ShoppingCart,
+    configOptions: listOpts,
   },
   {
     id: "issue-orders",
@@ -169,6 +249,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     defaultSize: "md",
     sizes: ["sm", "md"],
     icon: ClipboardList,
+    configOptions: { rows: true, sort: true, filter: false },
   },
   {
     id: "active-picks",
@@ -179,6 +260,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     defaultSize: "md",
     sizes: ["sm", "md", "lg"],
     icon: ScanLine,
+    configOptions: listOpts,
   },
   {
     id: "ready-to-ship",
@@ -189,6 +271,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     defaultSize: "md",
     sizes: ["sm", "md"],
     icon: PackageCheck,
+    configOptions: { rows: true, sort: true, filter: false },
   },
   {
     id: "shipping-queue",
@@ -199,6 +282,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     defaultSize: "md",
     sizes: ["sm", "md", "lg"],
     icon: Truck,
+    configOptions: listOpts,
   },
   {
     id: "open-pos",
@@ -209,136 +293,150 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     defaultSize: "md",
     sizes: ["sm", "md", "lg"],
     icon: Receipt,
+    configOptions: listOpts,
   },
   {
     id: "receiving-queue",
     name: "Receiving queue",
-    description: "Dock POs due today or overdue",
+    description: "Dock POs due today / overdue",
     category: "Purchasing",
-    fishbowlFn: "Receive",
+    fishbowlFn: "Receiving",
     defaultSize: "md",
     sizes: ["sm", "md", "lg"],
     icon: PackagePlus,
+    configOptions: listOpts,
   },
   {
     id: "create-po",
-    name: "Create / expedite PO",
-    description: "Jump to purchasing for new or rush POs",
+    name: "Create purchase order",
+    description: "Start a vendor order from critical stock",
     category: "Purchasing",
     fishbowlFn: "Purchase Order · New",
     defaultSize: "sm",
     sizes: ["sm", "md"],
     icon: FileText,
+    configOptions: actionOpts,
   },
   {
     id: "vendors",
     name: "Vendors",
-    description: "Vendor list tied to open POs",
+    description: "Open PO counts by vendor",
     category: "Purchasing",
     fishbowlFn: "Vendor",
     defaultSize: "md",
     sizes: ["sm", "md"],
     icon: Building2,
+    configOptions: { rows: true, sort: true, filter: false },
   },
   {
     id: "customers",
     name: "Customers",
-    description: "Customers with open sales orders",
+    description: "Open SO value by customer",
     category: "Sales",
     fishbowlFn: "Customer",
     defaultSize: "md",
     sizes: ["sm", "md"],
     icon: Users,
+    configOptions: { rows: true, sort: true, filter: false },
   },
   {
     id: "critical-stock",
     name: "Critical stock",
-    description: "SKUs below safety stock with restock",
+    description: "Parts below safety stock",
     category: "Inventory",
-    fishbowlFn: "Inventory · Reorder",
+    fishbowlFn: "Inventory · Critical",
     defaultSize: "md",
     sizes: ["sm", "md", "lg"],
-    icon: Package,
+    icon: AlertTriangle,
+    configOptions: { rows: true, sort: true, filter: true },
   },
   {
     id: "inventory-browser",
     name: "Inventory browser",
-    description: "Part number, qty, location snapshot",
+    description: "Parts, qty, location, status",
     category: "Inventory",
-    fishbowlFn: "Part · Inventory",
+    fishbowlFn: "Inventory",
     defaultSize: "lg",
     sizes: ["md", "lg", "full"],
     icon: Boxes,
+    configOptions: { rows: true, sort: true, filter: true },
+  },
+  {
+    id: "part-search",
+    name: "Part search",
+    description: "Find parts by number or description",
+    category: "Inventory",
+    fishbowlFn: "Part",
+    defaultSize: "md",
+    sizes: ["sm", "md"],
+    icon: PackageSearch,
+    configOptions: { rows: true, sort: false, filter: false },
   },
   {
     id: "adjust-inventory",
-    name: "Inventory adjustment",
-    description: "Quick path to count / adjust on-hand",
+    name: "Adjust inventory",
+    description: "Qty adjustment / cycle variance",
     category: "Inventory",
     fishbowlFn: "Inventory · Adjust",
     defaultSize: "sm",
     sizes: ["sm", "md"],
     icon: Wrench,
+    configOptions: actionOpts,
   },
   {
-    id: "part-search",
-    name: "Part search",
-    description: "Find a part and jump to inventory",
-    category: "Inventory",
-    fishbowlFn: "Part · Search",
-    defaultSize: "md",
-    sizes: ["sm", "md"],
-    icon: PackageSearch,
-  },
-  {
-    id: "locations",
-    name: "Locations",
-    description: "Warehouse zones and bin summary",
+    id: "cycle-count",
+    name: "Cycle count",
+    description: "Suggested bins and ABC count work",
     category: "Warehouse",
-    fishbowlFn: "Location",
+    fishbowlFn: "Cycle Count",
     defaultSize: "md",
     sizes: ["sm", "md", "lg"],
-    icon: MapPin,
+    icon: ClipboardCheck,
+    configOptions: { rows: true, sort: false, filter: false },
   },
   {
     id: "transfers",
     name: "Transfers",
-    description: "Move stock between locations",
+    description: "Move inventory between locations",
     category: "Warehouse",
     fishbowlFn: "Transfer",
     defaultSize: "md",
     sizes: ["sm", "md"],
     icon: ArrowLeftRight,
+    configOptions: actionOpts,
   },
   {
-    id: "cycle-count",
-    name: "Cycle count",
-    description: "Count tasks and variance queue",
+    id: "locations",
+    name: "Locations",
+    description: "Warehouse zones and bin capacity",
     category: "Warehouse",
-    fishbowlFn: "Cycle Count",
+    fishbowlFn: "Location",
     defaultSize: "md",
-    sizes: ["sm", "md"],
-    icon: ClipboardCheck,
+    sizes: ["sm", "md", "lg"],
+    icon: MapPin,
+    configOptions: { rows: true, sort: false, filter: false },
   },
   {
     id: "work-orders",
     name: "Work orders",
-    description: "Open manufacturing work orders",
+    description: "Open manufacturing orders",
     category: "Manufacturing",
     fishbowlFn: "Work Order",
     defaultSize: "md",
     sizes: ["sm", "md", "lg"],
     icon: Factory,
+    configOptions: { rows: true, sort: true, filter: false },
   },
   {
     id: "manufacturing-build",
-    name: "Build / finish",
-    description: "Start or finish a build order",
+    name: "Build / manufacture",
+    description: "Release and start builds",
     category: "Manufacturing",
     fishbowlFn: "Manufacture",
     defaultSize: "sm",
     sizes: ["sm", "md"],
     icon: Hammer,
+    configOptions: actionOpts,
   },
   {
     id: "bom",
@@ -348,77 +446,85 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     fishbowlFn: "BOM",
     defaultSize: "md",
     sizes: ["sm", "md"],
-    icon: LayoutGrid,
+    icon: Package,
+    configOptions: actionOpts,
   },
   {
     id: "rma",
     name: "RMA / returns",
-    description: "Return merchandise authorization queue",
+    description: "Customer returns processing",
     category: "Sales",
     fishbowlFn: "RMA",
-    defaultSize: "md",
+    defaultSize: "sm",
     sizes: ["sm", "md"],
     icon: RotateCcw,
+    configOptions: actionOpts,
   },
   {
     id: "kpis",
-    name: "Warehouse KPIs",
-    description: "Inventory value, days on hand, fill rate",
+    name: "KPI strip",
+    description: "Inventory value, fill rate, days on hand",
     category: "Reports",
     fishbowlFn: "Reports · KPI",
     defaultSize: "md",
     sizes: ["sm", "md", "lg"],
     icon: BarChart3,
+    configOptions: chartOpts,
   },
   {
     id: "inv-value-chart",
     name: "Inventory value YTD",
-    description: "Jan–Aug inventory value trend",
+    description: "Monthly inventory valuation trend",
     category: "Reports",
     fishbowlFn: "Reports · Inventory",
     defaultSize: "lg",
     sizes: ["md", "lg", "full"],
     icon: BarChart3,
+    configOptions: chartOpts,
   },
   {
     id: "stock-loss-chart",
     name: "Stock loss",
-    description: "MTD loss by reason",
+    description: "Cycle, scrap, damage, expiry loss",
     category: "Reports",
     fishbowlFn: "Reports · Loss",
     defaultSize: "md",
     sizes: ["sm", "md"],
     icon: PieChart,
+    configOptions: chartOpts,
   },
   {
     id: "reports",
     name: "Reports hub",
-    description: "Shortcuts to common Fishbowl reports",
+    description: "Jump into ops reporting questions",
     category: "Reports",
     fishbowlFn: "Reports",
     defaultSize: "md",
     sizes: ["sm", "md"],
     icon: FileText,
+    configOptions: actionOpts,
   },
   {
     id: "connections",
     name: "Connections",
-    description: "Fishbowl server and Teams status",
+    description: "Fishbowl server + Teams status",
     category: "System",
     fishbowlFn: "Integrations",
     defaultSize: "md",
     sizes: ["sm", "md"],
     icon: Cable,
+    configOptions: actionOpts,
   },
   {
     id: "teams-link",
-    name: "Teams panel",
-    description: "Open warehouse Teams chat",
+    name: "Teams",
+    description: "Open collaboration panel",
     category: "System",
     fishbowlFn: "Microsoft Teams",
     defaultSize: "sm",
     sizes: ["sm", "md"],
     icon: MessageSquare,
+    configOptions: actionOpts,
   },
 ];
 
@@ -437,17 +543,31 @@ export const WIDGET_CATEGORIES: WidgetCategory[] = [
   "System",
 ];
 
-/** Default board — mirrors the original ops-first dashboard. */
+export function placeWidget(
+  widgetId: WidgetId,
+  size?: WidgetSize,
+  config?: Partial<WidgetConfig>,
+): PlacedWidget {
+  const def = WIDGET_BY_ID[widgetId];
+  return {
+    instanceId: newInstanceId(),
+    widgetId,
+    size: size ?? def.defaultSize,
+    config: resolveConfig(config),
+  };
+}
+
+/** Default board for new users — mirrors the operator-first dashboard. */
 export const DEFAULT_LAYOUT: PlacedWidget[] = [
-  { instanceId: "def-pulse", widgetId: "pulse", size: "full" },
-  { instanceId: "def-blockers", widgetId: "blockers", size: "full" },
-  { instanceId: "def-quick-fix", widgetId: "quick-fix", size: "full" },
-  { instanceId: "def-ops-ai", widgetId: "ops-ai", size: "full" },
-  { instanceId: "def-open-sales", widgetId: "open-sales", size: "md" },
-  { instanceId: "def-open-pos", widgetId: "open-pos", size: "md" },
-  { instanceId: "def-active-picks", widgetId: "active-picks", size: "md" },
-  { instanceId: "def-inv-value", widgetId: "inv-value-chart", size: "lg" },
-  { instanceId: "def-stock-loss", widgetId: "stock-loss-chart", size: "md" },
+  placeWidget("pulse", "full"),
+  placeWidget("blockers", "full"),
+  placeWidget("quick-fix", "full"),
+  placeWidget("ops-ai", "full"),
+  placeWidget("open-sales", "md"),
+  placeWidget("open-pos", "md"),
+  placeWidget("active-picks", "md"),
+  placeWidget("inv-value-chart", "lg"),
+  placeWidget("stock-loss-chart", "md"),
 ];
 
 export function sizeColSpan(size: WidgetSize): string {
@@ -469,6 +589,32 @@ export function newInstanceId(): string {
   return `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export function normalizePlaced(raw: unknown): PlacedWidget | null {
+  if (!raw || typeof raw !== "object") return null;
+  const p = raw as Partial<PlacedWidget> & { widgetId?: string };
+  if (!p.widgetId || !WIDGET_BY_ID[p.widgetId as WidgetId]) return null;
+  const def = WIDGET_BY_ID[p.widgetId as WidgetId];
+  const size =
+    p.size && def.sizes.includes(p.size) ? p.size : def.defaultSize;
+  return {
+    instanceId:
+      typeof p.instanceId === "string" && p.instanceId
+        ? p.instanceId
+        : newInstanceId(),
+    widgetId: p.widgetId as WidgetId,
+    size,
+    config: resolveConfig(p.config),
+  };
+}
+
+export function normalizeLayout(raw: unknown): PlacedWidget[] {
+  if (!Array.isArray(raw)) return structuredClone(DEFAULT_LAYOUT);
+  const out = raw
+    .map(normalizePlaced)
+    .filter((p): p is PlacedWidget => p !== null);
+  return out.length ? out : structuredClone(DEFAULT_LAYOUT);
+}
+
 /** Role-oriented starter boards */
 export const LAYOUT_PRESETS: {
   id: string;
@@ -481,14 +627,14 @@ export const LAYOUT_PRESETS: {
     name: "Floor lead",
     description: "Blockers, picks, ship, quick fix",
     layout: [
-      { instanceId: "fl-pulse", widgetId: "pulse", size: "full" },
-      { instanceId: "fl-blockers", widgetId: "blockers", size: "full" },
-      { instanceId: "fl-quick", widgetId: "quick-fix", size: "full" },
-      { instanceId: "fl-picks", widgetId: "active-picks", size: "md" },
-      { instanceId: "fl-short", widgetId: "short-picks", size: "md" },
-      { instanceId: "fl-ship", widgetId: "ready-to-ship", size: "md" },
-      { instanceId: "fl-teams", widgetId: "teams-link", size: "sm" },
-      { instanceId: "fl-ai", widgetId: "ops-ai", size: "full" },
+      placeWidget("pulse", "full"),
+      placeWidget("blockers", "full"),
+      placeWidget("quick-fix", "full"),
+      placeWidget("active-picks", "md"),
+      placeWidget("short-picks", "md"),
+      placeWidget("ready-to-ship", "md"),
+      placeWidget("teams-link", "sm"),
+      placeWidget("ops-ai", "full"),
     ],
   },
   {
@@ -496,12 +642,12 @@ export const LAYOUT_PRESETS: {
     name: "Receiving",
     description: "Dock, POs, vendors, locations",
     layout: [
-      { instanceId: "rc-recv", widgetId: "receiving-queue", size: "lg" },
-      { instanceId: "rc-pos", widgetId: "open-pos", size: "md" },
-      { instanceId: "rc-vendors", widgetId: "vendors", size: "md" },
-      { instanceId: "rc-loc", widgetId: "locations", size: "md" },
-      { instanceId: "rc-quick", widgetId: "quick-fix", size: "full" },
-      { instanceId: "rc-crit", widgetId: "critical-stock", size: "md" },
+      placeWidget("receiving-queue", "lg"),
+      placeWidget("open-pos", "md"),
+      placeWidget("vendors", "md"),
+      placeWidget("locations", "md"),
+      placeWidget("quick-fix", "full"),
+      placeWidget("critical-stock", "md"),
     ],
   },
   {
@@ -509,14 +655,14 @@ export const LAYOUT_PRESETS: {
     name: "Inventory control",
     description: "Stock, counts, adjustments, transfers",
     layout: [
-      { instanceId: "ic-crit", widgetId: "critical-stock", size: "md" },
-      { instanceId: "ic-browser", widgetId: "inventory-browser", size: "lg" },
-      { instanceId: "ic-count", widgetId: "cycle-count", size: "md" },
-      { instanceId: "ic-xfer", widgetId: "transfers", size: "md" },
-      { instanceId: "ic-adj", widgetId: "adjust-inventory", size: "sm" },
-      { instanceId: "ic-part", widgetId: "part-search", size: "md" },
-      { instanceId: "ic-kpi", widgetId: "kpis", size: "md" },
-      { instanceId: "ic-chart", widgetId: "inv-value-chart", size: "lg" },
+      placeWidget("critical-stock", "md"),
+      placeWidget("inventory-browser", "lg"),
+      placeWidget("cycle-count", "md"),
+      placeWidget("transfers", "md"),
+      placeWidget("adjust-inventory", "sm"),
+      placeWidget("part-search", "md"),
+      placeWidget("kpis", "md"),
+      placeWidget("inv-value-chart", "lg"),
     ],
   },
   {
@@ -526,3 +672,14 @@ export const LAYOUT_PRESETS: {
     layout: DEFAULT_LAYOUT,
   },
 ];
+
+export const ACCENT_RING: Record<WidgetAccent, string> = {
+  none: "",
+  primary: "border-l-4 border-l-primary",
+  danger: "border-l-4 border-l-danger",
+  warning: "border-l-4 border-l-warning",
+  success: "border-l-4 border-l-success",
+  teams: "border-l-4 border-l-teams",
+};
+
+export const LAYOUT_EXPORT_VERSION = 2;
