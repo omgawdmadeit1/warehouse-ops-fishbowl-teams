@@ -950,6 +950,40 @@ export const WIDGET_EXCEPTIONS: Record<WidgetId, WidgetExceptionPlaybook> = {
       },
     },
   ),
+
+  "escalation-queue": playbook(
+    "escalation-queue",
+    "Escalation is the system of record for stop/approve/override — not a chat afterthought.",
+    {
+      "missing-data": {
+        when: "Case opened without SO/PO/Part ref or evidence",
+        doNext: "Stop advancing steps. Add reference + photos/notes, then notify primary role.",
+      },
+      "wrong-input": {
+        when: "Wrong workflow routed or wrong severity",
+        doNext:
+          "Cancel case and re-open from the correct widget exception path. Do not dual-track.",
+        action: "stop",
+      },
+      "approval-needed": {
+        when: "Override or customer commit requested on this ticket",
+        doNext:
+          "Stay on awaiting-approval. Only primary/backup role grants override. Dual control for floor override.",
+        action: "escalate",
+      },
+      "system-outage": {
+        when: "Cannot notify Teams / desk while case is open",
+        doNext: "Use phone/radio per channel fallback. Keep paper audit; post events when online.",
+        action: "retry",
+      },
+      next: {
+        when: "Workflow steps complete and stop rule cleared",
+        doNext:
+          "Resolve case → resume happy-path transaction once only → assign root-cause follow-up if override was used.",
+        action: "continue",
+      },
+    },
+  ),
 };
 
 export function getWidgetExceptions(widgetId: WidgetId): WidgetExceptionPlaybook {

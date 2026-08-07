@@ -10,6 +10,7 @@ import { PurchaseOrdersModule } from "@/components/modules/purchase-orders";
 import { LocationsModule } from "@/components/modules/locations";
 import { ConnectionsModule } from "@/components/modules/connections";
 import { useAppStore } from "@/store/app-store";
+import { EscalationComposer } from "@/components/escalation/escalation-desk";
 
 export function AppShell() {
   const module = useAppStore((s) => s.module);
@@ -46,6 +47,7 @@ export function AppShell() {
 
       <TeamsPanel />
       <LlmBubble />
+      <EscalationComposer />
       <MobileTabBar />
     </div>
   );

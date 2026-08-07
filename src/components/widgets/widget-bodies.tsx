@@ -42,10 +42,8 @@ import {
   type SalesOrder,
 } from "@/data/mock";
 import { formatCurrency, cn } from "@/lib/utils";
-import {
-  useAppStore,
-  type QuickFixResult,
-} from "@/store/app-store";
+import { useAppStore, type QuickFixResult } from "@/store/app-store";
+import { EscalationDesk, EscalationWorkflowMap } from "@/components/escalation/escalation-desk";
 import {
   resolveConfig,
   type WidgetConfig,
@@ -97,17 +95,12 @@ function notifyFix(result: QuickFixResult) {
   else toast.error(result.message);
 }
 
-function filterSalesOrders(
-  list: SalesOrder[],
-  filter: WidgetStatusFilter,
-): SalesOrder[] {
+function filterSalesOrders(list: SalesOrder[], filter: WidgetStatusFilter): SalesOrder[] {
   switch (filter) {
     case "blocked":
       return list.filter((s) => s.shortPick);
     case "rush":
-      return list.filter(
-        (s) => s.priority === "Rush" || s.priority === "High",
-      );
+      return list.filter((s) => s.priority === "Rush" || s.priority === "High");
     case "open":
       return list.filter((s) => s.status !== "Shipped");
     case "issued":
@@ -132,8 +125,7 @@ function sortSalesOrders(
     let cmp = 0;
     switch (sortBy) {
       case "priority":
-        cmp =
-          (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9);
+        cmp = (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9);
         // priority rank is already low=first; invert mul so desc = Rush first
         return dir === "desc" ? cmp : -cmp;
       case "due":
@@ -160,9 +152,7 @@ function filterParts(list: Part[], filter: WidgetStatusFilter): Part[] {
     case "critical":
       return list.filter((p) => p.status === "critical");
     case "blocked":
-      return list.filter(
-        (p) => p.status === "critical" || p.status === "low",
-      );
+      return list.filter((p) => p.status === "critical" || p.status === "low");
     case "open":
       return list.filter((p) => p.status !== "ok");
     default:
@@ -170,11 +160,7 @@ function filterParts(list: Part[], filter: WidgetStatusFilter): Part[] {
   }
 }
 
-function sortParts(
-  list: Part[],
-  sortBy: WidgetSortBy,
-  dir: "asc" | "desc",
-): Part[] {
+function sortParts(list: Part[], sortBy: WidgetSortBy, dir: "asc" | "desc"): Part[] {
   if (sortBy === "default") return list;
   const mul = dir === "asc" ? 1 : -1;
   return [...list].sort((a, b) => {
@@ -199,16 +185,11 @@ function sortParts(
   });
 }
 
-function filterPurchaseOrders(
-  list: PurchaseOrder[],
-  filter: WidgetStatusFilter,
-): PurchaseOrder[] {
+function filterPurchaseOrders(list: PurchaseOrder[], filter: WidgetStatusFilter): PurchaseOrder[] {
   switch (filter) {
     case "blocked":
     case "critical":
-      return list.filter(
-        (p) => p.status !== "Received" && p.expectedDate <= DEMO_AS_OF,
-      );
+      return list.filter((p) => p.status !== "Received" && p.expectedDate <= DEMO_AS_OF);
     case "open":
       return list.filter((p) => p.status !== "Received");
     default:
@@ -341,10 +322,7 @@ function buildBlockers(args: {
 
   for (const so of salesOrders.filter(
     (s) =>
-      s.shortPick &&
-      (s.status === "Issued" ||
-        s.status === "Picking" ||
-        s.status === "Entered"),
+      s.shortPick && (s.status === "Issued" || s.status === "Picking" || s.status === "Entered"),
   )) {
     const isRush = so.priority === "Rush" || so.priority === "High";
     list.push({
@@ -395,10 +373,7 @@ function buildBlockers(args: {
 
   for (const so of salesOrders.filter(
     (s) =>
-      s.priority === "Rush" &&
-      s.status !== "Shipped" &&
-      s.dueDate <= DEMO_AS_OF &&
-      !s.shortPick,
+      s.priority === "Rush" && s.status !== "Shipped" && s.dueDate <= DEMO_AS_OF && !s.shortPick,
   )) {
     const packed = so.status === "Packed";
     const issued = so.status === "Issued";
@@ -511,9 +486,7 @@ export function WidgetBody({
     () =>
       sortPurchaseOrders(
         filterPurchaseOrders(
-          d.purchaseOrders.filter(
-            (p) => p.status !== "Received" && p.expectedDate <= DEMO_AS_OF,
-          ),
+          d.purchaseOrders.filter((p) => p.status !== "Received" && p.expectedDate <= DEMO_AS_OF),
           cfg.statusFilter,
         ),
         cfg.sortBy,
@@ -541,18 +514,14 @@ export function WidgetBody({
         filterParts(
           d.parts.filter((p) => p.status === "critical" || p.status === "low"),
           cfg.statusFilter === "all" ? "critical" : cfg.statusFilter,
-        ).filter((p) =>
-          cfg.statusFilter === "all" ? p.status === "critical" : true,
-        ),
+        ).filter((p) => (cfg.statusFilter === "all" ? p.status === "critical" : true)),
         cfg.sortBy,
         cfg.sortDir,
       ),
     [d.parts, cfg.statusFilter, cfg.sortBy, cfg.sortDir],
   );
 
-  const issuedClear = d.salesOrders.filter(
-    (s) => s.status === "Issued" && !s.shortPick,
-  );
+  const issuedClear = d.salesOrders.filter((s) => s.status === "Issued" && !s.shortPick);
 
   const openSOs = useMemo(
     () =>
@@ -584,9 +553,7 @@ export function WidgetBody({
     () =>
       sortSalesOrders(
         filterSalesOrders(
-          d.salesOrders.filter(
-            (s) => s.status === "Issued" || s.status === "Picking",
-          ),
+          d.salesOrders.filter((s) => s.status === "Issued" || s.status === "Picking"),
           cfg.statusFilter,
         ),
         cfg.sortBy,
@@ -606,12 +573,7 @@ export function WidgetBody({
   );
 
   const inventoryRows = useMemo(
-    () =>
-      sortParts(
-        filterParts(d.parts, cfg.statusFilter),
-        cfg.sortBy,
-        cfg.sortDir,
-      ),
+    () => sortParts(filterParts(d.parts, cfg.statusFilter), cfg.sortBy, cfg.sortDir),
     [d.parts, cfg.statusFilter, cfg.sortBy, cfg.sortDir],
   );
 
@@ -620,9 +582,7 @@ export function WidgetBody({
     if (cfg.statusFilter === "blocked") {
       list = list.filter((b) => b.severity === "blocked");
     } else if (cfg.statusFilter === "rush" || cfg.statusFilter === "critical") {
-      list = list.filter(
-        (b) => b.severity === "blocked" || b.severity === "at-risk",
-      );
+      list = list.filter((b) => b.severity === "blocked" || b.severity === "at-risk");
     }
     return list.slice(0, limit);
   }, [d.blockers, cfg.statusFilter, limit]);
@@ -632,9 +592,7 @@ export function WidgetBody({
   const openAssistant = (prompt?: string) => {
     d.setLlmOpen(true);
     if (prompt) {
-      window.dispatchEvent(
-        new CustomEvent("ops-ai-ask", { detail: { prompt } }),
-      );
+      window.dispatchEvent(new CustomEvent("ops-ai-ask", { detail: { prompt } }));
     }
   };
 
@@ -645,9 +603,7 @@ export function WidgetBody({
     if (!q) return d.parts.slice(0, limit);
     return d.parts
       .filter(
-        (p) =>
-          p.partNumber.toLowerCase().includes(q) ||
-          p.description.toLowerCase().includes(q),
+        (p) => p.partNumber.toLowerCase().includes(q) || p.description.toLowerCase().includes(q),
       )
       .slice(0, limit);
   }, [d.parts, partQuery, limit]);
@@ -664,16 +620,12 @@ export function WidgetBody({
       cur.value += po.value;
       map.set(po.vendor, cur);
     }
-    let rows = [...map.values()];
+    const rows = [...map.values()];
     if (cfg.sortBy === "value") {
-      rows.sort((a, b) =>
-        cfg.sortDir === "asc" ? a.value - b.value : b.value - a.value,
-      );
+      rows.sort((a, b) => (cfg.sortDir === "asc" ? a.value - b.value : b.value - a.value));
     } else if (cfg.sortBy === "name") {
       rows.sort((a, b) =>
-        cfg.sortDir === "asc"
-          ? a.name.localeCompare(b.name)
-          : b.name.localeCompare(a.name),
+        cfg.sortDir === "asc" ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name),
       );
     } else {
       rows.sort((a, b) => b.open - a.open);
@@ -682,10 +634,7 @@ export function WidgetBody({
   }, [openPOs, cfg.sortBy, cfg.sortDir, limit]);
 
   const customerRows = useMemo(() => {
-    const map = new Map<
-      string,
-      { name: string; open: number; value: number }
-    >();
+    const map = new Map<string, { name: string; open: number; value: number }>();
     for (const so of openSOs) {
       const cur = map.get(so.customer) ?? {
         name: so.customer,
@@ -696,11 +645,9 @@ export function WidgetBody({
       cur.value += so.value;
       map.set(so.customer, cur);
     }
-    let rows = [...map.values()];
+    const rows = [...map.values()];
     if (cfg.sortBy === "value") {
-      rows.sort((a, b) =>
-        cfg.sortDir === "asc" ? a.value - b.value : b.value - a.value,
-      );
+      rows.sort((a, b) => (cfg.sortDir === "asc" ? a.value - b.value : b.value - a.value));
     } else {
       rows.sort((a, b) => b.open - a.open);
     }
@@ -763,10 +710,8 @@ export function WidgetBody({
         <div>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11px] text-fg-muted">
-              {blockedCount} blocked · {atRiskCount} at risk ·{" "}
-              {dockWaiting.length} dock ·{" "}
-              {d.parts.filter((p) => p.status === "critical").length} critical
-              SKUs
+              {blockedCount} blocked · {atRiskCount} at risk · {dockWaiting.length} dock ·{" "}
+              {d.parts.filter((p) => p.status === "critical").length} critical SKUs
               {cfg.statusFilter !== "all" ? ` · filter: ${cfg.statusFilter}` : ""}
             </p>
             {firstBlocked && (
@@ -808,12 +753,7 @@ export function WidgetBody({
                     density === "compact" ? "py-2" : "py-3",
                   )}
                 >
-                  <div
-                    className={cn(
-                      "hidden h-10 w-1 shrink-0 rounded-full sm:block",
-                      meta.bar,
-                    )}
-                  />
+                  <div className={cn("hidden h-10 w-1 shrink-0 rounded-full sm:block", meta.bar)} />
                   <div className="min-w-0 flex-1">
                     <div className="mb-0.5 flex flex-wrap items-center gap-1.5">
                       <Badge variant={meta.badge}>{meta.label}</Badge>
@@ -821,12 +761,8 @@ export function WidgetBody({
                         {b.kind}
                       </span>
                     </div>
-                    <div className="truncate text-sm font-semibold text-fg">
-                      {b.title}
-                    </div>
-                    <div className="truncate text-xs text-fg-muted">
-                      {b.detail}
-                    </div>
+                    <div className="truncate text-sm font-semibold text-fg">{b.title}</div>
+                    <div className="truncate text-xs text-fg-muted">{b.detail}</div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2 sm:w-[140px]">
                     <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-muted text-[10px] font-semibold text-primary">
@@ -837,9 +773,7 @@ export function WidgetBody({
                         <UserRound className="h-3 w-3 text-fg-subtle" />
                         {b.owner}
                       </div>
-                      <div className="truncate text-[10px] text-fg-muted">
-                        {b.ownerRole}
-                      </div>
+                      <div className="truncate text-[10px] text-fg-muted">{b.ownerRole}</div>
                     </div>
                   </div>
                   <Button
@@ -868,9 +802,7 @@ export function WidgetBody({
           >
             <ClipboardList className="h-4 w-4" />
             Clear short picks
-            {shortPicks.length > 0 && (
-              <CountPill tone="danger">{shortPicks.length}</CountPill>
-            )}
+            {shortPicks.length > 0 && <CountPill tone="danger">{shortPicks.length}</CountPill>}
           </Button>
           <Button
             size="sm"
@@ -880,9 +812,7 @@ export function WidgetBody({
           >
             <Truck className="h-4 w-4" />
             Receive dock
-            {dockWaiting.length > 0 && (
-              <CountPill tone="warning">{dockWaiting.length}</CountPill>
-            )}
+            {dockWaiting.length > 0 && <CountPill tone="warning">{dockWaiting.length}</CountPill>}
           </Button>
           <Button
             size="sm"
@@ -904,9 +834,7 @@ export function WidgetBody({
           >
             <PackageCheck className="h-4 w-4" />
             Stage ready-to-ship
-            {readyToShip.length > 0 && (
-              <CountPill tone="success">{readyToShip.length}</CountPill>
-            )}
+            {readyToShip.length > 0 && <CountPill tone="success">{readyToShip.length}</CountPill>}
           </Button>
           <Button
             size="sm"
@@ -916,9 +844,7 @@ export function WidgetBody({
           >
             <Play className="h-4 w-4" />
             Start open picks
-            {issuedClear.length > 0 && (
-              <CountPill tone="primary">{issuedClear.length}</CountPill>
-            )}
+            {issuedClear.length > 0 && <CountPill tone="primary">{issuedClear.length}</CountPill>}
           </Button>
           {d.dataSource === "demo" && (
             <Button
@@ -946,9 +872,7 @@ export function WidgetBody({
               </div>
               <div>
                 <div className="text-sm font-semibold text-fg">Ops Assistant</div>
-                <p className="text-xs text-fg-muted">
-                  Ask who owns a blocker or how to clear it
-                </p>
+                <p className="text-xs text-fg-muted">Ask who owns a blocker or how to clear it</p>
               </div>
             </div>
             <Button size="sm" onClick={() => openAssistant()}>
@@ -956,18 +880,16 @@ export function WidgetBody({
             </Button>
           </div>
           <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-            {["What is blocked today?", ...aiSampleQuestions.slice(0, 4)].map(
-              (q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => openAssistant(q)}
-                  className="shrink-0 rounded-full border border-border bg-bg-elevated px-3 py-1.5 text-left text-[11px] font-medium text-fg transition-colors hover:border-primary hover:bg-primary-muted hover:text-primary"
-                >
-                  {q}
-                </button>
-              ),
-            )}
+            {["What is blocked today?", ...aiSampleQuestions.slice(0, 4)].map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => openAssistant(q)}
+                className="shrink-0 rounded-full border border-border bg-bg-elevated px-3 py-1.5 text-left text-[11px] font-medium text-fg transition-colors hover:border-primary hover:bg-primary-muted hover:text-primary"
+              >
+                {q}
+              </button>
+            ))}
           </div>
         </div>
       );
@@ -986,17 +908,12 @@ export function WidgetBody({
                     {s.shortPick ? " · short" : ""}
                   </div>
                 </div>
-                <span className="tabular text-xs font-medium">
-                  {formatCurrency(s.value)}
-                </span>
+                <span className="tabular text-xs font-medium">{formatCurrency(s.value)}</span>
               </li>
             ))}
           </ListTile>
           <div className="mt-2">
-            <ActionChip
-              label="Open Sales Orders"
-              onClick={() => d.setModule("sales")}
-            />
+            <ActionChip label="Open Sales Orders" onClick={() => d.setModule("sales")} />
           </div>
         </div>
       );
@@ -1019,10 +936,7 @@ export function WidgetBody({
             ))}
           </ListTile>
           <div className="mt-2">
-            <ActionChip
-              label="Open Purchase Orders"
-              onClick={() => d.setModule("purchasing")}
-            />
+            <ActionChip label="Open Purchase Orders" onClick={() => d.setModule("purchasing")} />
           </div>
         </div>
       );
@@ -1033,13 +947,7 @@ export function WidgetBody({
           {picks.slice(0, limit).map((s) => (
             <li key={s.id} className={cn("flex items-center gap-2", rc)}>
               <AvailabilityDot
-                state={
-                  s.shortPick
-                    ? "red"
-                    : s.priority === "Rush"
-                      ? "orange"
-                      : "green"
-                }
+                state={s.shortPick ? "red" : s.priority === "Rush" ? "orange" : "green"}
               />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{s.number}</div>
@@ -1058,10 +966,7 @@ export function WidgetBody({
         <div>
           <ListTile empty="No short picks">
             {shortPicks.slice(0, limit).map((s) => (
-              <li
-                key={s.id}
-                className={cn("flex items-center justify-between gap-2", rc)}
-              >
+              <li key={s.id} className={cn("flex items-center justify-between gap-2", rc)}>
                 <div className="min-w-0">
                   <div className="truncate font-medium">{s.number}</div>
                   <div className="truncate text-xs text-fg-muted">
@@ -1098,10 +1003,7 @@ export function WidgetBody({
         <div>
           <ListTile empty="Nothing packed">
             {readyToShip.slice(0, limit).map((s) => (
-              <li
-                key={s.id}
-                className={cn("flex items-center justify-between gap-2", rc)}
-              >
+              <li key={s.id} className={cn("flex items-center justify-between gap-2", rc)}>
                 <div className="min-w-0">
                   <div className="truncate font-medium">{s.number}</div>
                   <div className="truncate text-xs text-fg-muted">
@@ -1137,20 +1039,14 @@ export function WidgetBody({
         <div>
           <ListTile empty="Dock is clear">
             {dockWaiting.slice(0, limit).map((p) => (
-              <li
-                key={p.id}
-                className={cn("flex items-center justify-between gap-2", rc)}
-              >
+              <li key={p.id} className={cn("flex items-center justify-between gap-2", rc)}>
                 <div className="min-w-0">
                   <div className="truncate font-medium">{p.number}</div>
                   <div className="truncate text-xs text-fg-muted">
                     {p.vendor} · exp {p.expectedDate}
                   </div>
                 </div>
-                <Button
-                  size="sm"
-                  onClick={() => notifyFix(d.receiveDueDock(p.id))}
-                >
+                <Button size="sm" onClick={() => notifyFix(d.receiveDueDock(p.id))}>
                   Receive
                 </Button>
               </li>
@@ -1175,10 +1071,7 @@ export function WidgetBody({
         <div>
           <ListTile empty="No critical SKUs">
             {criticalParts.slice(0, limit).map((p) => (
-              <li
-                key={p.id}
-                className={cn("flex items-center justify-between gap-2", rc)}
-              >
+              <li key={p.id} className={cn("flex items-center justify-between gap-2", rc)}>
                 <div className="min-w-0">
                   <div className="truncate font-medium">{p.partNumber}</div>
                   <div className="truncate text-xs text-fg-muted">
@@ -1205,19 +1098,11 @@ export function WidgetBody({
             {inventoryRows.slice(0, limit).map((p) => (
               <li key={p.id} className={cn("flex items-center gap-2", rc)}>
                 <AvailabilityDot
-                  state={
-                    p.status === "critical"
-                      ? "red"
-                      : p.status === "low"
-                        ? "orange"
-                        : "green"
-                  }
+                  state={p.status === "critical" ? "red" : p.status === "low" ? "orange" : "green"}
                 />
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{p.partNumber}</div>
-                  <div className="truncate text-xs text-fg-muted">
-                    {p.description}
-                  </div>
+                  <div className="truncate text-xs text-fg-muted">{p.description}</div>
                 </div>
                 <span className="tabular text-xs text-fg-muted">
                   {p.onHand} {p.uom}
@@ -1226,10 +1111,7 @@ export function WidgetBody({
             ))}
           </ListTile>
           <div className="mt-2">
-            <ActionChip
-              label="Full inventory"
-              onClick={() => d.setModule("inventory")}
-            />
+            <ActionChip label="Full inventory" onClick={() => d.setModule("inventory")} />
           </div>
         </div>
       );
@@ -1280,9 +1162,7 @@ export function WidgetBody({
     case "cycle-count":
       return (
         <div className="space-y-2">
-          <p className="text-xs text-fg-muted">
-            Suggested A-class bins for today's count
-          </p>
+          <p className="text-xs text-fg-muted">Suggested A-class bins for today's count</p>
           <ListTile empty="Nothing queued">
             {criticalParts.slice(0, Math.min(3, limit)).map((p) => (
               <li key={p.id} className={cn("flex items-center gap-2", rc)}>
@@ -1304,9 +1184,7 @@ export function WidgetBody({
                   <ClipboardList className="h-3.5 w-3.5 text-fg-subtle" />
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">{p.location}</div>
-                    <div className="truncate text-xs text-fg-muted">
-                      {p.partNumber}
-                    </div>
+                    <div className="truncate text-xs text-fg-muted">{p.partNumber}</div>
                   </div>
                   <Badge variant="muted">A</Badge>
                 </li>
@@ -1354,9 +1232,7 @@ export function WidgetBody({
     case "manufacturing-build":
       return (
         <div className="space-y-2">
-          <p className="text-xs text-fg-muted">
-            Release next A-class builds for the floor
-          </p>
+          <p className="text-xs text-fg-muted">Release next A-class builds for the floor</p>
           <Button
             size="sm"
             className="w-full"
@@ -1370,9 +1246,7 @@ export function WidgetBody({
     case "bom":
       return (
         <div className="space-y-2">
-          <p className="text-xs text-fg-muted">
-            Lookup assembly components (demo BOM)
-          </p>
+          <p className="text-xs text-fg-muted">Lookup assembly components (demo BOM)</p>
           <ul className="divide-y divide-border rounded-lg border border-border text-sm">
             {["Frame kit", "Drivetrain", "Brakes", "Wheels"].map((line) => (
               <li key={line} className={cn("px-3", rc)}>
@@ -1388,15 +1262,10 @@ export function WidgetBody({
         <div>
           <ListTile empty="No entered orders">
             {entered.slice(0, limit).map((s) => (
-              <li
-                key={s.id}
-                className={cn("flex items-center justify-between gap-2", rc)}
-              >
+              <li key={s.id} className={cn("flex items-center justify-between gap-2", rc)}>
                 <div className="min-w-0">
                   <div className="truncate font-medium">{s.number}</div>
-                  <div className="truncate text-xs text-fg-muted">
-                    {s.customer}
-                  </div>
+                  <div className="truncate text-xs text-fg-muted">{s.customer}</div>
                 </div>
                 <Button
                   size="sm"
@@ -1416,9 +1285,7 @@ export function WidgetBody({
     case "create-po":
       return (
         <div className="space-y-2">
-          <p className="text-xs text-fg-muted">
-            Draft PO from critical / low stock
-          </p>
+          <p className="text-xs text-fg-muted">Draft PO from critical / low stock</p>
           <Button
             size="sm"
             className="w-full"
@@ -1435,9 +1302,7 @@ export function WidgetBody({
     case "adjust-inventory":
       return (
         <div className="space-y-2">
-          <p className="text-xs text-fg-muted">
-            Post cycle variance or qty correction
-          </p>
+          <p className="text-xs text-fg-muted">Post cycle variance or qty correction</p>
           <Button
             size="sm"
             className="w-full"
@@ -1454,9 +1319,7 @@ export function WidgetBody({
     case "rma":
       return (
         <div className="space-y-2">
-          <p className="text-xs text-fg-muted">
-            Customer returns — inspect and restock
-          </p>
+          <p className="text-xs text-fg-muted">Customer returns — inspect and restock</p>
           <Button
             size="sm"
             variant="outline"
@@ -1472,17 +1335,12 @@ export function WidgetBody({
       return (
         <ListTile empty="No vendor activity">
           {vendorRows.map((v) => (
-            <li
-              key={v.name}
-              className={cn("flex items-center justify-between gap-2", rc)}
-            >
+            <li key={v.name} className={cn("flex items-center justify-between gap-2", rc)}>
               <div className="min-w-0">
                 <div className="truncate font-medium">{v.name}</div>
                 <div className="text-xs text-fg-muted">{v.open} open POs</div>
               </div>
-              <span className="tabular text-xs font-medium">
-                {formatCurrency(v.value)}
-              </span>
+              <span className="tabular text-xs font-medium">{formatCurrency(v.value)}</span>
             </li>
           ))}
         </ListTile>
@@ -1492,17 +1350,12 @@ export function WidgetBody({
       return (
         <ListTile empty="No open customers">
           {customerRows.map((c) => (
-            <li
-              key={c.name}
-              className={cn("flex items-center justify-between gap-2", rc)}
-            >
+            <li key={c.name} className={cn("flex items-center justify-between gap-2", rc)}>
               <div className="min-w-0">
                 <div className="truncate font-medium">{c.name}</div>
                 <div className="text-xs text-fg-muted">{c.open} open SOs</div>
               </div>
-              <span className="tabular text-xs font-medium">
-                {formatCurrency(c.value)}
-              </span>
+              <span className="tabular text-xs font-medium">{formatCurrency(c.value)}</span>
             </li>
           ))}
         </ListTile>
@@ -1545,33 +1398,17 @@ export function WidgetBody({
     case "inv-value-chart":
       return (
         <div>
-          <p className="mb-2 text-xs text-fg-muted">
-            Jan–Aug 2026 · as of {DEMO_AS_OF_LABEL}
-          </p>
+          <p className="mb-2 text-xs text-fg-muted">Jan–Aug 2026 · as of {DEMO_AS_OF_LABEL}</p>
           <div className={cn("w-full min-w-0", density === "compact" ? "h-36" : "h-44")}>
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                data={inventoryValueYtd}
-                margin={{ top: 4, right: 8, left: 0, bottom: 0 }}
-              >
+              <AreaChart data={inventoryValueYtd} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="invFillW" x1="0" y1="0" x2="0" y2="1">
-                    <stop
-                      offset="0%"
-                      stopColor="var(--color-primary)"
-                      stopOpacity={0.25}
-                    />
-                    <stop
-                      offset="100%"
-                      stopColor="var(--color-primary)"
-                      stopOpacity={0}
-                    />
+                    <stop offset="0%" stopColor="var(--color-primary)" stopOpacity={0.25} />
+                    <stop offset="100%" stopColor="var(--color-primary)" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid
-                  stroke="var(--color-border)"
-                  strokeDasharray="3 3"
-                />
+                <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 3" />
                 <XAxis
                   dataKey="month"
                   interval={0}
@@ -1584,10 +1421,7 @@ export function WidgetBody({
                   tickFormatter={(v) => `$${v}`}
                 />
                 <Tooltip
-                  formatter={(value) => [
-                    `$${Number(value).toFixed(2)}M`,
-                    "Inv value",
-                  ]}
+                  formatter={(value) => [`$${Number(value).toFixed(2)}M`, "Inv value"]}
                   labelFormatter={(label) => `${label} 2026`}
                   contentStyle={{
                     background: "var(--color-bg-elevated)",
@@ -1654,9 +1488,7 @@ export function WidgetBody({
                   />
                   {row.name}
                 </span>
-                <span className="tabular font-medium text-fg">
-                  ${row.value}k
-                </span>
+                <span className="tabular font-medium text-fg">${row.value}k</span>
               </li>
             ))}
           </ul>
@@ -1709,18 +1541,19 @@ export function WidgetBody({
         </div>
       );
 
+    case "escalation-queue":
+      return (
+        <div className="space-y-4">
+          <EscalationDesk compact={density === "compact"} />
+          <EscalationWorkflowMap />
+        </div>
+      );
+
     case "teams-link":
       return (
         <div className="space-y-2">
-          <p className="text-xs text-fg-muted">
-            Coordinate shorts and dock with the floor
-          </p>
-          <Button
-            size="sm"
-            variant="teams"
-            className="w-full"
-            onClick={() => d.setTeamsOpen(true)}
-          >
+          <p className="text-xs text-fg-muted">Coordinate shorts and dock with the floor</p>
+          <Button size="sm" variant="teams" className="w-full" onClick={() => d.setTeamsOpen(true)}>
             Open Teams
           </Button>
         </div>
@@ -1758,12 +1591,7 @@ function PulseMini({
           ? "text-success"
           : "text-fg";
   return (
-    <div
-      className={cn(
-        "rounded-lg border border-border bg-bg",
-        compact ? "p-2" : "p-3",
-      )}
-    >
+    <div className={cn("rounded-lg border border-border bg-bg", compact ? "p-2" : "p-3")}>
       <div className="text-[11px] font-medium text-fg-muted">{label}</div>
       <div
         className={cn(
@@ -1795,30 +1623,17 @@ function CountPill({
           ? "bg-success/15 text-success"
           : "bg-primary/15 text-primary";
   return (
-    <span
-      className={cn(
-        "ml-0.5 rounded-full px-1.5 text-[10px] font-semibold tabular",
-        cls,
-      )}
-    >
+    <span className={cn("ml-0.5 rounded-full px-1.5 text-[10px] font-semibold tabular", cls)}>
       {children}
     </span>
   );
 }
 
-function ListTile({
-  children,
-  empty,
-}: {
-  children: ReactNode;
-  empty: string;
-}) {
+function ListTile({ children, empty }: { children: ReactNode; empty: string }) {
   const arr = Array.isArray(children) ? children : [children];
   const has = arr.some(Boolean) && arr.flat().filter(Boolean).length > 0;
   // children may be array of elements — count React nodes that are truthy
-  const count = (Array.isArray(children) ? children : [children]).filter(
-    Boolean,
-  ).length;
+  const count = (Array.isArray(children) ? children : [children]).filter(Boolean).length;
   if (count === 0) {
     return (
       <div className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-xs text-fg-muted">

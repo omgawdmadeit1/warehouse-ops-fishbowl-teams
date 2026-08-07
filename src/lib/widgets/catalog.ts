@@ -24,6 +24,7 @@ import {
   RotateCcw,
   ScanLine,
   ShoppingCart,
+  Siren,
   Sparkles,
   Truck,
   Users,
@@ -64,7 +65,8 @@ export type WidgetId =
   | "reports"
   | "short-picks"
   | "ready-to-ship"
-  | "manufacturing-build";
+  | "manufacturing-build"
+  | "escalation-queue";
 
 export type WidgetSize = "sm" | "md" | "lg" | "full";
 
@@ -184,6 +186,18 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     sizes: ["lg", "full"],
     icon: AlertTriangle,
     configOptions: { rows: true, sort: false, filter: true },
+  },
+
+  {
+    id: "escalation-queue",
+    name: "Escalation desk",
+    description: "Exception workflows: stop, route, approve, override, SLA",
+    category: "Operations",
+    fishbowlFn: "Exceptions · Escalation",
+    defaultSize: "full",
+    sizes: ["md", "lg", "full"],
+    icon: Siren,
+    configOptions: { rows: false, sort: false, filter: true },
   },
   {
     id: "quick-fix",
@@ -550,6 +564,7 @@ export function placeWidget(
 export const DEFAULT_LAYOUT: PlacedWidget[] = [
   placeWidget("pulse", "full"),
   placeWidget("blockers", "full"),
+  placeWidget("escalation-queue", "full"),
   placeWidget("quick-fix", "full"),
   placeWidget("ops-ai", "full"),
   placeWidget("open-sales", "md"),
@@ -612,6 +627,7 @@ export const LAYOUT_PRESETS: {
     layout: [
       placeWidget("pulse", "full"),
       placeWidget("blockers", "full"),
+      placeWidget("escalation-queue", "full"),
       placeWidget("quick-fix", "full"),
       placeWidget("active-picks", "md"),
       placeWidget("short-picks", "md"),

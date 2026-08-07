@@ -20,6 +20,8 @@ import {
   type ExceptionKind,
   type ExceptionPath,
 } from "@/lib/widgets/exceptions";
+import { startEscalationFromPath } from "@/store/escalation-store";
+import { routeEscalation, ROLE_LABEL } from "@/lib/escalation/workflows";
 
 const KIND_ICON: Record<ExceptionKind, typeof AlertTriangle> = {
   "missing-data": ClipboardList,
@@ -40,9 +42,26 @@ const ACTION_BADGE: Record<
   continue: "success",
 };
 
-function PathRow({ path, compact }: { path: ExceptionPath; compact?: boolean }) {
+function PathRow({
+  path,
+  compact,
+  widgetId,
+}: {
+  path: ExceptionPath;
+  compact?: boolean;
+  widgetId: WidgetId;
+}) {
   const Icon = KIND_ICON[path.kind];
   const meta = EXCEPTION_ACTION_META[path.action];
+  const canEscalate =
+    path.kind !== "next" &&
+    (path.action === "escalate" ||
+      path.action === "stop" ||
+      path.action === "override" ||
+      path.kind === "system-outage" ||
+      path.kind === "approval-needed");
+  const route = canEscalate ? routeEscalation({ widgetId, kind: path.kind }) : null;
+
   return (
     <li className={cn("rounded-lg border border-border bg-bg px-2.5", compact ? "py-2" : "py-2.5")}>
       <div className="flex flex-wrap items-start gap-2">
@@ -75,6 +94,23 @@ function PathRow({ path, compact }: { path: ExceptionPath; compact?: boolean }) 
             <span className="font-medium text-fg-subtle">Do next: </span>
             {path.doNext}
           </p>
+          {route && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-warning px-2.5 text-[11px] font-semibold text-white hover:opacity-90"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  startEscalationFromPath(widgetId, path.kind);
+                }}
+              >
+                Start escalation
+              </button>
+              <span className="text-[10px] text-fg-subtle">
+                → {route.name} · {ROLE_LABEL[route.primaryRole]}
+              </span>
+            </div>
+          )}
         </div>
       </div>
     </li>
@@ -147,7 +183,7 @@ export function WidgetExceptionPaths({
           </p>
           <ul className="space-y-1.5">
             {book.paths.map((path) => (
-              <PathRow key={path.kind} path={path} compact={compact} />
+              <PathRow key={path.kind} path={path} compact={compact} widgetId={widgetId} />
             ))}
           </ul>
         </div>
