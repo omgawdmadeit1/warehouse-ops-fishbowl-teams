@@ -78,21 +78,23 @@ function authPopupPlugin(): Plugin {
             }
           }
           // Ensure Host is the public preview host so Better Auth's dynamic
-          // baseURL / redirect_uri match the popup origin.
+          // origin checks match the popup opener.
           if (!requestHeaders.has("host")) requestHeaders.set("host", host);
+          if (!requestHeaders.has("x-forwarded-host")) requestHeaders.set("x-forwarded-host", host);
+          if (!requestHeaders.has("x-forwarded-proto")) requestHeaders.set("x-forwarded-proto", proto);
 
-          const request = new Request(`${proto}://${host}${rawUrl}`, {
+          const { handleAuthPopupRequest } = (await server.ssrLoadModule(
+            "/src/lib/auth/popup.server.ts",
+          )) as {
+            handleAuthPopupRequest: (req: Request) => Promise<Response>;
+          };
+          const requestUrl = `${proto}://${host}${rawUrl}`;
+          const request = new Request(requestUrl, {
             method: "GET",
             headers: requestHeaders,
           });
-
-          const mod = (await server.ssrLoadModule("/src/lib/auth/popup.server.ts")) as {
-            handleAuthPopupRequest: (req: Request) => Promise<Response>;
-          };
-          const response = await mod.handleAuthPopupRequest(request);
-
+          const response = await handleAuthPopupRequest(request);
           res.statusCode = response.status;
-          // Preserve multiple Set-Cookie headers (OAuth state + session).
           const setCookies =
             typeof response.headers.getSetCookie === "function"
               ? response.headers.getSetCookie()
@@ -129,6 +131,8 @@ export default defineConfig(({ command }) => ({
     host: "0.0.0.0",
     port: 8080,
     strictPort: true,
+    // Allow Cloudflare quick tunnels + any public preview host
+    allowedHosts: true,
   },
   resolve: { tsconfigPaths: true },
   plugins: [
