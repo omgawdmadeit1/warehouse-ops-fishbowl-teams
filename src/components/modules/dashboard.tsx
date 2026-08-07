@@ -8,6 +8,7 @@ import {
   PackageCheck,
   Plus,
   ScanLine,
+  Sparkles,
   Truck,
   Wrench,
 } from "lucide-react";
@@ -26,7 +27,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AvailabilityDot } from "@/components/status";
-import { inventoryValueYtd, kpis, stockLossData } from "@/data/mock";
+import {
+  DEMO_AS_OF_LABEL,
+  aiSampleQuestions,
+  inventoryValueYtd,
+  kpis,
+  stockLossData,
+} from "@/data/mock";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 import { useAppStore } from "@/store/app-store";
 
@@ -107,6 +114,15 @@ export function DashboardModule() {
     },
   ];
 
+  const openAssistant = (prompt?: string) => {
+    setLlmOpen(true);
+    if (prompt) {
+      window.dispatchEvent(
+        new CustomEvent("ops-ai-ask", { detail: { prompt } }),
+      );
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
@@ -138,7 +154,8 @@ export function DashboardModule() {
           <Truck className="h-4 w-4" />
           Receive stock
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => setLlmOpen(true)}>
+        <Button size="sm" onClick={() => openAssistant()}>
+          <Sparkles className="h-4 w-4" />
           Ask AI
         </Button>
         <Button
@@ -152,7 +169,7 @@ export function DashboardModule() {
         {dataSource === "fishbowl" ? (
           <Badge variant="success">Fishbowl: {fishbowl.userFullName}</Badge>
         ) : (
-          <Badge variant="muted">Using demo data</Badge>
+          <Badge variant="muted">Demo · {DEMO_AS_OF_LABEL}</Badge>
         )}
         {teamsAuth.connected && (
           <Badge variant="teams">Teams: {teamsAuth.displayName}</Badge>
@@ -181,20 +198,57 @@ export function DashboardModule() {
         })}
       </div>
 
+      {/* AI prompt strip — always visible on dashboard */}
+      <div className="rounded-xl border border-primary/25 bg-primary-muted/40 p-3 shadow-sm sm:p-4">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-fg">
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-fg">Ops Assistant</div>
+              <p className="text-xs text-fg-muted">
+                Ask about stock, orders, or today's floor plan
+              </p>
+            </div>
+          </div>
+          <Button size="sm" onClick={() => openAssistant()}>
+            Open chat
+          </Button>
+        </div>
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+          {aiSampleQuestions.map((q) => (
+            <button
+              key={q}
+              type="button"
+              onClick={() => openAssistant(q)}
+              className="shrink-0 rounded-full border border-border bg-bg-elevated px-3 py-1.5 text-left text-[11px] font-medium text-fg transition-colors hover:border-primary hover:bg-primary-muted hover:text-primary"
+            >
+              {q}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="rounded-xl border border-border bg-bg-elevated p-4 shadow-sm lg:col-span-2">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold">Inventory value YTD</h2>
-              <p className="text-xs text-fg-muted">Millions USD</p>
+              <p className="text-xs text-fg-muted">
+                Jan–Aug 2026 · millions USD · as of {DEMO_AS_OF_LABEL}
+              </p>
             </div>
             <span className="text-xs font-medium text-fg-muted">
               Avg days: {kpis.avgDaysInInventory}
             </span>
           </div>
-          <div className="h-52 w-full">
+          <div className="h-52 w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={inventoryValueYtd}>
+              <AreaChart
+                data={inventoryValueYtd}
+                margin={{ top: 4, right: 8, left: 0, bottom: 0 }}
+              >
                 <defs>
                   <linearGradient id="invFill" x1="0" y1="0" x2="0" y2="1">
                     <stop
@@ -215,14 +269,21 @@ export function DashboardModule() {
                 />
                 <XAxis
                   dataKey="month"
+                  interval={0}
                   tick={{ fontSize: 11, fill: "var(--color-fg-muted)" }}
                 />
                 <YAxis
                   tick={{ fontSize: 11, fill: "var(--color-fg-muted)" }}
                   width={36}
-                  domain={[1, 1.6]}
+                  domain={[1, 1.55]}
+                  tickFormatter={(v) => `$${v}`}
                 />
                 <Tooltip
+                  formatter={(value) => [
+                    `$${Number(value).toFixed(2)}M`,
+                    "Inv value",
+                  ]}
+                  labelFormatter={(label) => `${label} 2026`}
                   contentStyle={{
                     background: "var(--color-bg-elevated)",
                     border: "1px solid var(--color-border)",
@@ -236,15 +297,22 @@ export function DashboardModule() {
                   stroke="var(--color-primary)"
                   fill="url(#invFill)"
                   strokeWidth={2}
+                  isAnimationActive={false}
                 />
               </AreaChart>
             </ResponsiveContainer>
+          </div>
+          <div className="mt-1 flex justify-between text-[10px] text-fg-subtle">
+            <span>Jan</span>
+            <span className="font-medium text-primary">Aug · ${inventoryValueYtd[7].value}M</span>
           </div>
         </div>
 
         <div className="rounded-xl border border-border bg-bg-elevated p-4 shadow-sm">
           <h2 className="text-sm font-semibold">Stock loss</h2>
-          <p className="mb-2 text-xs text-fg-muted">$ thousands this month</p>
+          <p className="mb-2 text-xs text-fg-muted">
+            $ thousands · August 2026 MTD
+          </p>
           <div className="h-44">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
@@ -255,6 +323,7 @@ export function DashboardModule() {
                   innerRadius={48}
                   outerRadius={70}
                   paddingAngle={2}
+                  isAnimationActive={false}
                 >
                   {stockLossData.map((_, i) => (
                     <Cell key={i} fill={pieColors[i % pieColors.length]} />

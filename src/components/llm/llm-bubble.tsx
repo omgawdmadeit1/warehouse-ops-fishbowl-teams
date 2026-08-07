@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatCurrency, formatNumber, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/app-store";
-import { kpis } from "@/data/mock";
+import { DEMO_AS_OF_LABEL, aiSampleQuestions, kpis } from "@/data/mock";
 
 interface Msg {
   id: string;
@@ -12,14 +12,6 @@ interface Msg {
   content: string;
   actions?: { label: string; run: () => void }[];
 }
-
-const chips = [
-  "Show items below reorder point",
-  "Status of SO-10482",
-  "Suggest a purchase order",
-  "Which picks can complete now?",
-  "Summarize today's activity",
-];
 
 function buildReply(
   q: string,
@@ -43,7 +35,7 @@ function buildReply(
       id: crypto.randomUUID(),
       role: "assistant",
       content: [
-        `**${low.length} parts** are at or below reorder point.`,
+        `**${low.length} parts** are at or below reorder point (as of ${DEMO_AS_OF_LABEL}).`,
         "",
         ...top.map(
           (p) =>
@@ -151,9 +143,9 @@ function buildReply(
       id: crypto.randomUUID(),
       role: "assistant",
       content: [
-        "**Today’s warehouse snapshot**",
+        `**Warehouse snapshot — ${DEMO_AS_OF_LABEL}**`,
         "",
-        `- Inventory value: **${formatCurrency(kpis.inventoryValue)}**`,
+        `- Inventory value: **${formatCurrency(kpis.inventoryValue)}** (YTD peak in Aug)`,
         `- Parts on hand: **${formatNumber(kpis.partsInStock)}**`,
         `- Low / critical SKUs: **${kpis.lowStockAlerts}**`,
         `- Short picks at risk: **${kpis.shortPicks}**`,
@@ -214,11 +206,6 @@ export function LlmBubble() {
   const setOpen = useAppStore((s) => s.setLlmOpen);
   const llmUnread = useAppStore((s) => s.llmUnread);
   const clearLlmUnread = useAppStore((s) => s.clearLlmUnread);
-  const parts = useAppStore((s) => s.parts);
-  const salesOrders = useAppStore((s) => s.salesOrders);
-  const setModule = useAppStore((s) => s.setModule);
-  const setFilterLowStock = useAppStore((s) => s.setFilterLowStock);
-  const setHighlightPartIds = useAppStore((s) => s.setHighlightPartIds);
   const teamsOpen = useAppStore((s) => s.teamsOpen);
 
   const [input, setInput] = useState("");
@@ -226,20 +213,21 @@ export function LlmBubble() {
     {
       id: "welcome",
       role: "assistant",
-      content:
-        "Hi — I’m your warehouse assistant. Ask about stock, orders, picks, or say **summarize today’s activity**.",
+      content: `Hi — I’m your warehouse assistant for **${DEMO_AS_OF_LABEL}**. Ask about stock, orders, picks, or tap a suggestion below.`,
     },
   ]);
   const [thinking, setThinking] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const thinkingRef = useRef(false);
+  thinkingRef.current = thinking;
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [msgs, thinking, open]);
 
-  const ask = (q: string) => {
+  const ask = useCallback((q: string) => {
     const text = q.trim();
-    if (!text || thinking) return;
+    if (!text || thinkingRef.current) return;
     setMsgs((m) => [
       ...m,
       { id: crypto.randomUUID(), role: "user", content: text },
@@ -247,17 +235,31 @@ export function LlmBubble() {
     setInput("");
     setThinking(true);
     window.setTimeout(() => {
+      const state = useAppStore.getState();
       const reply = buildReply(text, {
-        parts,
-        salesOrders,
-        setModule,
-        setFilterLowStock,
-        setHighlightPartIds,
+        parts: state.parts,
+        salesOrders: state.salesOrders,
+        setModule: state.setModule,
+        setFilterLowStock: state.setFilterLowStock,
+        setHighlightPartIds: state.setHighlightPartIds,
       });
       setMsgs((m) => [...m, reply]);
       setThinking(false);
     }, 450 + Math.random() * 400);
-  };
+  }, []);
+
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const detail = (e as CustomEvent<{ prompt?: string }>).detail;
+      setOpen(true);
+      clearLlmUnread();
+      if (detail?.prompt) {
+        window.setTimeout(() => ask(detail.prompt!), 80);
+      }
+    };
+    window.addEventListener("ops-ai-ask", onAsk);
+    return () => window.removeEventListener("ops-ai-ask", onAsk);
+  }, [ask, setOpen, clearLlmUnread]);
 
   return (
     <>
@@ -299,7 +301,9 @@ export function LlmBubble() {
           <Sparkles className="h-4 w-4" />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold">Ops Assistant</div>
-            <div className="text-[10px] opacity-80">Context-aware · demo LLM</div>
+            <div className="text-[10px] opacity-80">
+              Demo · {DEMO_AS_OF_LABEL}
+            </div>
           </div>
           <Button
             variant="ghost"
@@ -354,7 +358,7 @@ export function LlmBubble() {
 
         <div className="shrink-0 border-t border-border p-2">
           <div className="mb-2 flex gap-1 overflow-x-auto pb-1">
-            {chips.map((c) => (
+            {aiSampleQuestions.map((c) => (
               <button
                 key={c}
                 type="button"

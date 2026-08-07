@@ -37,7 +37,7 @@ export interface SalesOrder {
   dueDate: string;
   lines: number;
   value: number;
-  progress: number; // 0-100
+  progress: number;
   shortPick: boolean;
 }
 
@@ -84,6 +84,10 @@ export interface TeamChat {
   unread: number;
   messages: TeamMessage[];
 }
+
+/** Demo “today” — keep charts, due dates, and copy on this timeline. */
+export const DEMO_AS_OF = "2026-08-07";
+export const DEMO_AS_OF_LABEL = "Aug 7, 2026";
 
 const descriptions = [
   "Premium Brake Cable Assembly",
@@ -167,6 +171,10 @@ export const parts: Part[] = Array.from({ length: 48 }, (_, i) => {
   else if (available <= reorderPoint) status = "low";
   else if (onHand > reorderPoint * 6) status = "overstock";
   const loc = locations[i % locations.length];
+  // Expirations Sep 2026 – Aug 2027 (after demo today)
+  const expMonth = 9 + (i % 12); // 9..20 → roll into next year
+  const expYear = expMonth > 12 ? 2027 : 2026;
+  const expM = expMonth > 12 ? expMonth - 12 : expMonth;
   return {
     id: `p-${i + 1}`,
     partNumber: `FB-${1000 + i}`,
@@ -180,11 +188,11 @@ export const parts: Part[] = Array.from({ length: 48 }, (_, i) => {
     uom: "ea",
     unitCost: Math.round((8 + seeded(i + 20) * 220) * 100) / 100,
     status,
-    lot: seeded(i) > 0.55 ? `LOT-${2026}${String(i).padStart(3, "0")}` : undefined,
+    lot: seeded(i) > 0.55 ? `LOT-2026${String(i).padStart(3, "0")}` : undefined,
     serial: seeded(i + 3) > 0.75,
     expiration:
       seeded(i + 7) > 0.7
-        ? `2026-${String(1 + (i % 12)).padStart(2, "0")}-${String(1 + (i % 28)).padStart(2, "0")}`
+        ? `${expYear}-${String(expM).padStart(2, "0")}-${String(1 + (i % 28)).padStart(2, "0")}`
         : undefined,
     abc: i % 5 === 0 ? "A" : i % 3 === 0 ? "B" : "C",
   };
@@ -231,13 +239,14 @@ export const salesOrders: SalesOrder[] = Array.from({ length: 18 }, (_, i) => {
           : status === "Packed"
             ? 80
             : 100;
+  const dueDay = 5 + (i % 22);
   return {
     id: `so-${i + 1}`,
     number: `SO-${10470 + i}`,
     customer: customers[i % customers.length],
     status,
     priority: priorities[i % priorities.length],
-    dueDate: `2026-08-${String(7 + (i % 20)).padStart(2, "0")}`,
+    dueDate: `2026-08-${String(dueDay).padStart(2, "0")}`,
     lines: 2 + (i % 9),
     value: Math.round(400 + seeded(i + 100) * 12000),
     progress,
@@ -248,12 +257,13 @@ export const salesOrders: SalesOrder[] = Array.from({ length: 18 }, (_, i) => {
 export const purchaseOrders: PurchaseOrder[] = Array.from({ length: 12 }, (_, i) => {
   const status: OrderStatus =
     i % 4 === 0 ? "Received" : i % 3 === 0 ? "Partial" : "Issued";
+  const expectedDay = 6 + (i % 20);
   return {
     id: `po-${i + 1}`,
     number: `PO-${8800 + i}`,
     vendor: vendors[i % vendors.length],
     status,
-    expectedDate: `2026-08-${String(8 + (i % 18)).padStart(2, "0")}`,
+    expectedDate: `2026-08-${String(expectedDay).padStart(2, "0")}`,
     lines: 3 + (i % 7),
     value: Math.round(900 + seeded(i + 200) * 18000),
     receivedPct:
@@ -355,15 +365,16 @@ export const locationTree: LocationNode[] = [
   },
 ];
 
+/** Inventory value through demo as-of (Aug 2026) — full YTD series. */
 export const inventoryValueYtd = [
-  { month: "Jan", value: 1.12 },
-  { month: "Feb", value: 1.18 },
-  { month: "Mar", value: 1.09 },
-  { month: "Apr", value: 1.24 },
-  { month: "May", value: 1.31 },
-  { month: "Jun", value: 1.28 },
-  { month: "Jul", value: 1.36 },
-  { month: "Aug", value: 1.41 },
+  { month: "Jan", label: "Jan '26", value: 1.12 },
+  { month: "Feb", label: "Feb '26", value: 1.18 },
+  { month: "Mar", label: "Mar '26", value: 1.09 },
+  { month: "Apr", label: "Apr '26", value: 1.24 },
+  { month: "May", label: "May '26", value: 1.31 },
+  { month: "Jun", label: "Jun '26", value: 1.28 },
+  { month: "Jul", label: "Jul '26", value: 1.36 },
+  { month: "Aug", label: "Aug '26", value: 1.41 },
 ];
 
 export const stockLossData = [
@@ -429,17 +440,10 @@ export const teamChannels: TeamChannel[] = [
     messages: [
       {
         id: "s1",
-        author: "Priya Nair",
-        avatar: "PN",
-        body: "Carrier cutoff for UPS Ground is 3:45 today. 6 orders still packing.",
-        time: "9:02 AM",
-      },
-      {
-        id: "s2",
         author: "Alex Kim",
         avatar: "AK",
-        body: "Labels printed for SO-10475–10479. Staging SHIP-01.",
-        time: "9:30 AM",
+        body: "Carrier cutoff moved to 3:45 for FedEx ground.",
+        time: "7:50 AM",
       },
     ],
   },
@@ -450,31 +454,24 @@ export const teamChannels: TeamChannel[] = [
     messages: [
       {
         id: "r1",
-        author: "Chris Vale",
-        avatar: "CV",
-        body: "PO-8804 partial receipt done. 2 lines QC hold.",
+        author: "Priya Nair",
+        avatar: "PN",
+        body: "PO-8803 partial receive staged on RCV-01.",
         time: "Yesterday",
       },
     ],
   },
   {
-    id: "ch-alerts",
+    id: "ch-inv",
     name: "inventory-alerts",
     unread: 5,
     messages: [
       {
-        id: "a1",
+        id: "i1",
         author: "System",
         avatar: "SY",
-        body: "12 SKUs below reorder point. Top risk: FB-1004, FB-1019, FB-1027.",
-        time: "7:00 AM",
-      },
-      {
-        id: "a2",
-        author: "Maya Chen",
-        avatar: "MC",
-        body: "Draft PO for A-class lows attached — please review before noon.",
-        time: "7:22 AM",
+        body: "8 SKUs hit reorder this morning. See Ops Assistant for a draft PO.",
+        time: "6:02 AM",
       },
     ],
   },
@@ -488,18 +485,11 @@ export const teamChats: TeamChat[] = [
     unread: 0,
     messages: [
       {
-        id: "d1",
+        id: "dm1",
         author: "Maya Chen",
         avatar: "MC",
-        body: "Can you check short picks before the standup?",
-        time: "8:05 AM",
-      },
-      {
-        id: "d2",
-        author: "You",
-        avatar: "YO",
-        body: "On it — 4 shorts, one already resolved via transfer.",
-        time: "8:12 AM",
+        body: "Can you cover the 2pm cycle count walkthrough?",
+        time: "9:05 AM",
       },
     ],
   },
@@ -507,30 +497,23 @@ export const teamChats: TeamChat[] = [
     id: "dm-jordan",
     name: "Jordan Lee",
     presence: "busy",
-    unread: 2,
+    unread: 1,
     messages: [
       {
-        id: "j1",
+        id: "dm2",
         author: "Jordan Lee",
         avatar: "JL",
-        body: "Scanner 4 battery is low. Grabbing spare from cage.",
-        time: "9:40 AM",
+        body: "On the floor picking SO-10472.",
+        time: "9:22 AM",
       },
     ],
   },
-  {
-    id: "dm-priya",
-    name: "Priya Nair",
-    presence: "away",
-    unread: 0,
-    messages: [
-      {
-        id: "p1",
-        author: "Priya Nair",
-        avatar: "PN",
-        body: "Need pack stations 2 and 3 for rush SO-10488.",
-        time: "Yesterday",
-      },
-    ],
-  },
+];
+
+export const aiSampleQuestions = [
+  "Show items below reorder point",
+  "Status of SO-10482",
+  "Suggest a purchase order",
+  "Which picks can complete now?",
+  "Summarize today's activity",
 ];
