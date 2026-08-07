@@ -1,0 +1,49 @@
+#!/usr/bin/env sh
+# commit-msg — keep messages usable (length + no pure noise)
+set -eu
+
+MSG_FILE="${1:-}"
+if [ -z "$MSG_FILE" ] || [ ! -f "$MSG_FILE" ]; then
+  exit 0
+fi
+
+# Strip comment lines Git may include
+BODY="$(grep -v '^#' "$MSG_FILE" | sed -e 's/[[:space:]]*$//' )"
+# First non-empty line = subject
+SUBJECT="$(printf '%s\n' "$BODY" | sed '/./,$!d' | head -n 1)"
+
+if [ -z "$SUBJECT" ]; then
+  printf '\033[31mcommit-msg:\033[0m empty commit message\n' >&2
+  exit 1
+fi
+
+LEN=$(printf '%s' "$SUBJECT" | wc -c | tr -d ' ')
+if [ "$LEN" -lt 8 ]; then
+  printf '\033[31mcommit-msg:\033[0m subject too short (%s chars; min 8): %s\n' "$LEN" "$SUBJECT" >&2
+  exit 1
+fi
+
+# Soft conventional style (warn only — does not block)
+case "$SUBJECT" in
+  feat:*|fix:*|docs:*|style:*|refactor:*|perf:*|test:*|build:*|ci:*|chore:*|revert:*)
+    ;;
+  feat\(*|fix\(*|docs\(*|style\(*|refactor\(*|perf\(*|test\(*|build\(*|ci\(*|chore\(*|revert\(*)
+    ;;
+  Merge\ *|Revert\ *)
+    ;;
+  *)
+    if [ "${GIT_HOOKS_QUIET:-}" != "1" ]; then
+      printf 'commit-msg: tip — prefer Conventional Commits (feat:/fix:/chore: …)\n' >&2
+    fi
+    ;;
+esac
+
+# Block placeholder subjects
+case "$(printf '%s' "$SUBJECT" | tr '[:upper:]' '[:lower:]')" in
+  wip|tmp|temp|asdf|test|testing|fix|update|changes)
+    printf '\033[31mcommit-msg:\033[0m placeholder subject rejected: %s\n' "$SUBJECT" >&2
+    exit 1
+    ;;
+esac
+
+exit 0

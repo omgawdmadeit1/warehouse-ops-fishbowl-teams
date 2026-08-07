@@ -1,0 +1,76 @@
+#!/usr/bin/env sh
+# pre-commit — block secrets / junk, lint+format staged source files
+set -eu
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+cd "$ROOT"
+
+# Staged files (Added / Copied / Modified), null-safe via temp list
+STAGED="$(git diff --cached --name-only --diff-filter=ACM || true)"
+if [ -z "$STAGED" ]; then
+  exit 0
+fi
+
+fail() {
+  printf '\n\033[31mpre-commit blocked:\033[0m %s\n' "$1" >&2
+  exit 1
+}
+
+# --- Guard: forbidden paths / secrets-looking files ---
+echo "$STAGED" | while IFS= read -r f; do
+  [ -z "$f" ] && continue
+  case "$f" in
+    node_modules/*|.vercel/*|.output/*|dist/*|.nitro/*|screenshots/*|attachments/*)
+      fail "do not commit path: $f"
+      ;;
+    .env|.env.*|*.pem|*.p12|*.key|id_rsa|id_rsa.pub|credentials.json)
+      fail "secret-looking file staged: $f"
+      ;;
+  esac
+  # Block common secret key patterns in staged content (best-effort)
+  if [ -f "$f" ]; then
+    if grep -EIq -- \
+      '(BEGIN (RSA |OPENSSH |EC )?PRIVATE KEY|AKIA[0-9A-Z]{16}|sk_live_[0-9a-zA-Z]{20,}|xox[baprs]-[0-9a-zA-Z-]{10,})' \
+      "$f" 2>/dev/null; then
+      fail "possible secret content in: $f"
+    fi
+  fi
+done
+
+# --- Collect lintable staged sources ---
+JS_TS=""
+PRETTIER_FILES=""
+while IFS= read -r f; do
+  [ -z "$f" ] && continue
+  [ ! -f "$f" ] && continue
+  case "$f" in
+    *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs)
+      JS_TS="$JS_TS $f"
+      PRETTIER_FILES="$PRETTIER_FILES $f"
+      ;;
+    *.json|*.css|*.md|*.yml|*.yaml|*.html)
+      PRETTIER_FILES="$PRETTIER_FILES $f"
+      ;;
+  esac
+done <<EOF
+$STAGED
+EOF
+
+# --- ESLint (staged only) ---
+if [ -n "$JS_TS" ] && { [ -f "eslint.config.mjs" ] || [ -f "eslint.config.js" ]; }; then
+  if command -v npx >/dev/null 2>&1 && [ -d node_modules/eslint ]; then
+    printf 'pre-commit: eslint\n'
+    # shellcheck disable=SC2086
+    npx eslint --max-warnings=0 $JS_TS || fail "eslint failed — fix issues or stage only clean files"
+  fi
+fi
+
+# --- Prettier check (staged only) ---
+if [ -n "$PRETTIER_FILES" ] && [ -d node_modules/prettier ]; then
+  printf 'pre-commit: prettier --check\n'
+  # shellcheck disable=SC2086
+  npx prettier --check $PRETTIER_FILES || fail "prettier check failed — run: npx prettier --write <files>"
+fi
+
+printf 'pre-commit: ok\n'
+exit 0

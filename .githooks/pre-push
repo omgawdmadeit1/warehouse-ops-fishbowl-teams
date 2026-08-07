@@ -1,0 +1,32 @@
+#!/usr/bin/env sh
+# pre-push — typecheck before remote updates leave this machine
+set -eu
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+cd "$ROOT"
+
+# Allow emergency skip: git push --no-verify  OR  SKIP_TYPECHECK=1 git push
+if [ "${SKIP_TYPECHECK:-}" = "1" ]; then
+  printf 'pre-push: SKIP_TYPECHECK=1 — skipping typecheck\n' >&2
+  exit 0
+fi
+
+if [ ! -f package.json ]; then
+  exit 0
+fi
+
+if [ ! -d node_modules ]; then
+  printf 'pre-push: node_modules missing — skip typecheck\n' >&2
+  exit 0
+fi
+
+printf 'pre-push: npm run typecheck\n'
+if npm run typecheck; then
+  printf 'pre-push: ok\n'
+  exit 0
+fi
+
+printf '\n\033[31mpre-push blocked:\033[0m typecheck failed.\n' >&2
+printf '  Fix with: npm run typecheck\n' >&2
+printf '  Or skip once: SKIP_TYPECHECK=1 git push  (or --no-verify)\n' >&2
+exit 1

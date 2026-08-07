@@ -1,0 +1,39 @@
+# Dependencies & lock noise
+node_modules/
+.node_modules.lock
+
+# Build / deploy output
+dist/
+.output/
+.vercel/
+.nitro/
+.build-src/
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.key
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs & coverage
+*.log
+coverage/
+.nyc_output/
+
+# Agent / sandbox (local only)
+.grok/
+.project_id
+screenshots/
+attachments/
+scripts/cloudflared
+
+# Generated

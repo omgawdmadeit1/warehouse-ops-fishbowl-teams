@@ -14,7 +14,11 @@
     "preview": "vite preview --host 0.0.0.0 --port 8080",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "prepare": "node scripts/setup-git-hooks.mjs",
+    "hooks:install": "node scripts/setup-git-hooks.mjs",
+    "hooks:uninstall": "node scripts/setup-git-hooks.mjs --uninstall",
+    "hooks:test": "sh .githooks/pre-commit && printf '%s\\n' 'chore: hooks self-test' > /tmp/commit-msg-test && sh .githooks/commit-msg /tmp/commit-msg-test && echo hooks:test ok"
   },
   "dependencies": {
     "@azure/msal-browser": "^5.18.0",
