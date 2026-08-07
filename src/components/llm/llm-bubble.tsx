@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatCurrency, formatNumber, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/app-store";
-import { DEMO_AS_OF_LABEL, aiSampleQuestions, kpis } from "@/data/mock";
+import { DEMO_AS_OF, DEMO_AS_OF_LABEL, aiSampleQuestions, kpis } from "@/data/mock";
 
 interface Msg {
   id: string;
@@ -18,6 +18,7 @@ function buildReply(
   ctx: {
     parts: ReturnType<typeof useAppStore.getState>["parts"];
     salesOrders: ReturnType<typeof useAppStore.getState>["salesOrders"];
+    purchaseOrders: ReturnType<typeof useAppStore.getState>["purchaseOrders"];
     setModule: ReturnType<typeof useAppStore.getState>["setModule"];
     setFilterLowStock: ReturnType<typeof useAppStore.getState>["setFilterLowStock"];
     setHighlightPartIds: ReturnType<typeof useAppStore.getState>["setHighlightPartIds"];
@@ -29,6 +30,61 @@ function buildReply(
   );
   const soMatch = lower.match(/so[-\s]?(\d+)/i);
 
+  if (
+    lower.includes("blocked") ||
+    lower.includes("blockers") ||
+    (lower.includes("what") && lower.includes("today") && !lower.includes("summar"))
+  ) {
+    const shorts = ctx.salesOrders.filter(
+      (s) => s.shortPick && s.status !== "Shipped",
+    );
+    const critical = ctx.parts.filter((p) => p.status === "critical");
+    const dock = ctx.purchaseOrders.filter(
+      (p) => p.status !== "Received" && p.expectedDate <= DEMO_AS_OF,
+    );
+    return {
+      id: crypto.randomUUID(),
+      role: "assistant",
+      content: [
+        `**Blocked / action queue — ${DEMO_AS_OF_LABEL}**`,
+        "",
+        `1. **Short picks (${shorts.length})** — owner **Jordan Lee** (Picker)`,
+        ...shorts.slice(0, 4).map(
+          (s) => `   - ${s.number} ${s.customer} · due ${s.dueDate} · fix: transfer stock / open SO`,
+        ),
+        "",
+        `2. **Critical SKUs (${critical.length})** — owner **Sam Ortiz** (Inventory)`,
+        ...critical.slice(0, 3).map(
+          (p) => `   - ${p.partNumber} ${p.available} avail / ROP ${p.reorderPoint}`,
+        ),
+        "",
+        `3. **Dock waiting (${dock.length})** — owner **Priya Nair** (Receiving)`,
+        ...dock.slice(0, 3).map(
+          (p) => `   - ${p.number} ${p.vendor} · expected ${p.expectedDate}`,
+        ),
+        "",
+        "Floor lead **Maya Chen** coordinates #warehouse-ops if two areas are blocked.",
+      ].join("\n"),
+      actions: [
+        {
+          label: "Open Sales (short picks)",
+          run: () => ctx.setModule("sales"),
+        },
+        {
+          label: "Open Inventory (lows)",
+          run: () => {
+            ctx.setModule("inventory");
+            ctx.setFilterLowStock(true);
+          },
+        },
+        {
+          label: "Open Receiving",
+          run: () => ctx.setModule("purchasing"),
+        },
+      ],
+    };
+  }
+
   if (lower.includes("reorder") || lower.includes("low stock") || lower.includes("below")) {
     const top = low.slice(0, 8);
     return {
@@ -36,6 +92,7 @@ function buildReply(
       role: "assistant",
       content: [
         `**${low.length} parts** are at or below reorder point (as of ${DEMO_AS_OF_LABEL}).`,
+        "Owner: **Sam Ortiz** (Inventory)",
         "",
         ...top.map(
           (p) =>
@@ -62,6 +119,11 @@ function buildReply(
       ctx.salesOrders.find((s) => s.number.includes(num)) ??
       ctx.salesOrders.find((s) => s.number === "SO-10482") ??
       ctx.salesOrders[0];
+    const owner = so.shortPick
+      ? "Jordan Lee (Picker) — needs stock transfer"
+      : so.priority === "Rush"
+        ? "Maya Chen (Floor lead)"
+        : "Jordan Lee (Picker)";
     return {
       id: crypto.randomUUID(),
       role: "assistant",
@@ -71,9 +133,10 @@ function buildReply(
         `- Status: **${so.status}** (${so.progress}% flow progress)`,
         `- Priority: ${so.priority}`,
         `- Due: ${so.dueDate}`,
+        `- Owner: **${owner}**`,
         `- Lines: ${so.lines} · Value: ${formatCurrency(so.value)}`,
         so.shortPick
-          ? `- Short pick risk — inventory may not cover all lines`
+          ? `- **Blocked** — short pick risk; fix: transfer / receive before pack`
           : `- Availability looks good for open lines`,
       ].join("\n"),
       actions: [
@@ -97,7 +160,7 @@ function buildReply(
       id: crypto.randomUUID(),
       role: "assistant",
       content: [
-        "Suggested **draft PO** for high-risk lows:",
+        "Suggested **draft PO** for high-risk lows (buyer: purchasing):",
         "",
         ...candidates.map((p) => {
           const qty = Math.max(Math.ceil(p.reorderPoint * 2 - p.onHand), 10);
@@ -119,15 +182,22 @@ function buildReply(
     const ready = ctx.salesOrders.filter(
       (s) => !s.shortPick && (s.status === "Issued" || s.status === "Picking"),
     );
+    const blocked = ctx.salesOrders.filter(
+      (s) => s.shortPick && (s.status === "Issued" || s.status === "Picking"),
+    );
     return {
       id: crypto.randomUUID(),
       role: "assistant",
       content: [
-        `**${ready.length} picks** can proceed without short risk right now:`,
+        `**${ready.length} picks** can complete now (owner: Jordan Lee):`,
         "",
-        ...ready.slice(0, 6).map(
+        ...ready.slice(0, 5).map(
           (s) => `- ${s.number} · ${s.customer} · ${s.status} · due ${s.dueDate}`,
         ),
+        "",
+        blocked.length
+          ? `**${blocked.length} blocked** short picks — fix stock first before those lines.`
+          : "No short-pick blockers on open picks.",
       ].join("\n"),
       actions: [
         {
@@ -139,21 +209,21 @@ function buildReply(
   }
 
   if (lower.includes("summar") || lower.includes("today") || lower.includes("activity")) {
+    const shorts = ctx.salesOrders.filter(
+      (s) => s.shortPick && s.status !== "Shipped",
+    ).length;
     return {
       id: crypto.randomUUID(),
       role: "assistant",
       content: [
         `**Warehouse snapshot — ${DEMO_AS_OF_LABEL}**`,
         "",
-        `- Inventory value: **${formatCurrency(kpis.inventoryValue)}** (YTD peak in Aug)`,
-        `- Parts on hand: **${formatNumber(kpis.partsInStock)}**`,
+        `- **Blocked work first:** ${shorts} short picks, ${ctx.parts.filter((p) => p.status === "critical").length} critical SKUs`,
+        `- Ready to ship: **${kpis.readyToShip}** (stage before cutoff)`,
         `- Low / critical SKUs: **${kpis.lowStockAlerts}**`,
-        `- Short picks at risk: **${kpis.shortPicks}**`,
-        `- Ready to ship: **${kpis.readyToShip}**`,
         `- Open work orders: **${kpis.openWorkOrders}**`,
-        `- Avg days in inventory: **${kpis.avgDaysInInventory}**`,
         "",
-        "Recommend: clear short picks before carrier cutoff, then cycle count Zone A.",
+        "Owners: **Jordan** picks · **Priya** dock · **Sam** inventory · **Maya** floor lead.",
       ].join("\n"),
     };
   }
@@ -162,11 +232,11 @@ function buildReply(
     id: crypto.randomUUID(),
     role: "assistant",
     content: [
-      "I can help with inventory, orders, and warehouse ops. Try:",
+      "I can help clear floor work. Try:",
       "",
+      "- What is blocked today?",
       "- Low stock / reorder points",
       "- Sales order status (e.g. SO-10482)",
-      "- Draft purchase suggestions",
       "- Completable picks",
       "- Daily activity summary",
       "",
@@ -187,11 +257,11 @@ function SimpleMarkdown({ content }: { content: string }) {
             /`([^`]+)`/g,
             '<code class="rounded bg-bg-subtle px-1 py-0.5 font-mono text-[12px]">$1</code>',
           );
-        if (line.startsWith("- ")) {
+        if (line.startsWith("- ") || line.match(/^\d+\./) || line.startsWith("   -")) {
           return (
             <div key={i} className="flex gap-2 pl-1">
               <span className="text-fg-subtle">·</span>
-              <span dangerouslySetInnerHTML={{ __html: html.slice(2) }} />
+              <span dangerouslySetInnerHTML={{ __html: html.replace(/^\s*[-·]\s*/, "").replace(/^\d+\.\s*/, "") }} />
             </div>
           );
         }
@@ -213,7 +283,7 @@ export function LlmBubble() {
     {
       id: "welcome",
       role: "assistant",
-      content: `Hi — I’m your warehouse assistant for **${DEMO_AS_OF_LABEL}**. Ask about stock, orders, picks, or tap a suggestion below.`,
+      content: `Hi — for **${DEMO_AS_OF_LABEL}** I track **what's blocked, who owns it, and the fix**. Ask *What is blocked today?* or tap a suggestion.`,
     },
   ]);
   const [thinking, setThinking] = useState(false);
@@ -239,6 +309,7 @@ export function LlmBubble() {
       const reply = buildReply(text, {
         parts: state.parts,
         salesOrders: state.salesOrders,
+        purchaseOrders: state.purchaseOrders,
         setModule: state.setModule,
         setFilterLowStock: state.setFilterLowStock,
         setHighlightPartIds: state.setHighlightPartIds,
@@ -302,7 +373,7 @@ export function LlmBubble() {
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold">Ops Assistant</div>
             <div className="text-[10px] opacity-80">
-              Demo · {DEMO_AS_OF_LABEL}
+              Blocked · owner · fix · {DEMO_AS_OF_LABEL}
             </div>
           </div>
           <Button
@@ -358,7 +429,7 @@ export function LlmBubble() {
 
         <div className="shrink-0 border-t border-border p-2">
           <div className="mb-2 flex gap-1 overflow-x-auto pb-1">
-            {aiSampleQuestions.map((c) => (
+            {["What is blocked today?", ...aiSampleQuestions].map((c) => (
               <button
                 key={c}
                 type="button"
@@ -379,7 +450,7 @@ export function LlmBubble() {
             <Input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about stock or orders…"
+              placeholder="What's blocked? Who owns it?"
               className="h-10"
             />
             <Button type="submit" size="sm" className="h-10 px-3">

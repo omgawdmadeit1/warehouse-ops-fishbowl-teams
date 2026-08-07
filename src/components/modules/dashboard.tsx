@@ -1,16 +1,16 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import {
   AlertTriangle,
-  Boxes,
+  ArrowRight,
   Cable,
+  CheckCircle2,
   ClipboardList,
-  DollarSign,
   PackageCheck,
   Plus,
   ScanLine,
   Sparkles,
   Truck,
-  Wrench,
+  UserRound,
 } from "lucide-react";
 import {
   Area,
@@ -28,13 +28,17 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AvailabilityDot } from "@/components/status";
 import {
+  DEMO_AS_OF,
   DEMO_AS_OF_LABEL,
   aiSampleQuestions,
   inventoryValueYtd,
   kpis,
   stockLossData,
+  type Part,
+  type PurchaseOrder,
+  type SalesOrder,
 } from "@/data/mock";
-import { formatCurrency, formatNumber } from "@/lib/utils";
+import { formatCurrency, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/app-store";
 
 const pieColors = [
@@ -44,15 +48,242 @@ const pieColors = [
   "var(--color-fg-subtle)",
 ];
 
+type Severity = "blocked" | "at-risk" | "watch";
+
+type Blocker = {
+  id: string;
+  severity: Severity;
+  kind: string;
+  title: string;
+  detail: string;
+  owner: string;
+  ownerInitials: string;
+  ownerRole: string;
+  actionLabel: string;
+  run: () => void;
+};
+
+const severityMeta: Record<
+  Severity,
+  { label: string; badge: "danger" | "warning" | "muted"; bar: string }
+> = {
+  blocked: {
+    label: "Blocked",
+    badge: "danger",
+    bar: "bg-danger",
+  },
+  "at-risk": {
+    label: "At risk",
+    badge: "warning",
+    bar: "bg-warning",
+  },
+  watch: {
+    label: "Watch",
+    badge: "muted",
+    bar: "bg-fg-subtle",
+  },
+};
+
+function buildBlockers(args: {
+  salesOrders: SalesOrder[];
+  purchaseOrders: PurchaseOrder[];
+  parts: Part[];
+  setModule: (m: "sales" | "purchasing" | "inventory") => void;
+  setFilterLowStock: (v: boolean) => void;
+  setHighlightPartIds: (ids: string[]) => void;
+  setSelectedPartId: (id: string | null) => void;
+  setTeamsOpen: (v: boolean) => void;
+}): Blocker[] {
+  const {
+    salesOrders,
+    purchaseOrders,
+    parts,
+    setModule,
+    setFilterLowStock,
+    setHighlightPartIds,
+    setSelectedPartId,
+    setTeamsOpen,
+  } = args;
+
+  const list: Blocker[] = [];
+
+  // Short picks — blocked fulfillment
+  for (const so of salesOrders.filter(
+    (s) =>
+      s.shortPick &&
+      (s.status === "Issued" || s.status === "Picking" || s.status === "Entered"),
+  )) {
+    const isRush = so.priority === "Rush" || so.priority === "High";
+    list.push({
+      id: `short-${so.id}`,
+      severity: isRush || so.dueDate <= DEMO_AS_OF ? "blocked" : "at-risk",
+      kind: "Short pick",
+      title: `${so.number} cannot finish pick`,
+      detail: `${so.customer} · due ${so.dueDate} · ${so.priority} · ${so.status}`,
+      owner: "Jordan Lee",
+      ownerInitials: "JL",
+      ownerRole: "Picker",
+      actionLabel: "Open order",
+      run: () => setModule("sales"),
+    });
+  }
+
+  // Critical stock — blocks future picks
+  for (const p of parts.filter((x) => x.status === "critical").slice(0, 4)) {
+    list.push({
+      id: `crit-${p.id}`,
+      severity: "blocked",
+      kind: "Critical stock",
+      title: `${p.partNumber} below safety stock`,
+      detail: `${p.description} · ${p.available} avail / ROP ${p.reorderPoint} · ${p.location}`,
+      owner: "Sam Ortiz",
+      ownerInitials: "SO",
+      ownerRole: "Inventory",
+      actionLabel: "Cycle / adjust",
+      run: () => {
+        setModule("inventory");
+        setFilterLowStock(true);
+        setSelectedPartId(p.id);
+        setHighlightPartIds([p.id]);
+      },
+    });
+  }
+
+  // Dock waiting — PO expected today or overdue, not fully received
+  for (const po of purchaseOrders.filter(
+    (p) =>
+      p.status !== "Received" &&
+      p.expectedDate <= DEMO_AS_OF,
+  )) {
+    list.push({
+      id: `dock-${po.id}`,
+      severity: po.expectedDate < DEMO_AS_OF ? "blocked" : "at-risk",
+      kind: "Dock waiting",
+      title: `${po.number} needs receive`,
+      detail: `${po.vendor} · expected ${po.expectedDate} · ${po.receivedPct}% in`,
+      owner: "Priya Nair",
+      ownerInitials: "PN",
+      ownerRole: "Receiving",
+      actionLabel: "Receive stock",
+      run: () => setModule("purchasing"),
+    });
+  }
+
+  // Rush due today still open
+  for (const so of salesOrders.filter(
+    (s) =>
+      s.priority === "Rush" &&
+      s.status !== "Shipped" &&
+      s.dueDate <= DEMO_AS_OF &&
+      !s.shortPick,
+  )) {
+    list.push({
+      id: `rush-${so.id}`,
+      severity: "at-risk",
+      kind: "Rush due",
+      title: `${so.number} rush still open`,
+      detail: `${so.customer} · due ${so.dueDate} · ${so.status} · not short`,
+      owner: "Maya Chen",
+      ownerInitials: "MC",
+      ownerRole: "Floor lead",
+      actionLabel: "Push pick",
+      run: () => setModule("sales"),
+    });
+  }
+
+  // Low stock watch (not critical)
+  for (const p of parts.filter((x) => x.status === "low").slice(0, 2)) {
+    list.push({
+      id: `low-${p.id}`,
+      severity: "watch",
+      kind: "Low stock",
+      title: `${p.partNumber} near reorder`,
+      detail: `${p.description} · ${p.available} avail / ROP ${p.reorderPoint}`,
+      owner: "Sam Ortiz",
+      ownerInitials: "SO",
+      ownerRole: "Inventory",
+      actionLabel: "Review part",
+      run: () => {
+        setModule("inventory");
+        setFilterLowStock(true);
+        setSelectedPartId(p.id);
+        setHighlightPartIds([p.id]);
+      },
+    });
+  }
+
+  // Escalation path for floor lead coordination
+  if (list.some((b) => b.severity === "blocked")) {
+    list.push({
+      id: "coord-teams",
+      severity: "watch",
+      kind: "Coordinate",
+      title: "Ping #warehouse-ops on blocked picks",
+      detail: "Share short-pick list with receiving + inventory before cutoff",
+      owner: "Maya Chen",
+      ownerInitials: "MC",
+      ownerRole: "Floor lead",
+      actionLabel: "Open Teams",
+      run: () => setTeamsOpen(true),
+    });
+  }
+
+  const order: Record<Severity, number> = {
+    blocked: 0,
+    "at-risk": 1,
+    watch: 2,
+  };
+  return list.sort((a, b) => order[a.severity] - order[b.severity]);
+}
+
 export function DashboardModule() {
   const salesOrders = useAppStore((s) => s.salesOrders);
   const purchaseOrders = useAppStore((s) => s.purchaseOrders);
   const parts = useAppStore((s) => s.parts);
   const setModule = useAppStore((s) => s.setModule);
   const setLlmOpen = useAppStore((s) => s.setLlmOpen);
+  const setFilterLowStock = useAppStore((s) => s.setFilterLowStock);
+  const setHighlightPartIds = useAppStore((s) => s.setHighlightPartIds);
+  const setSelectedPartId = useAppStore((s) => s.setSelectedPartId);
+  const setTeamsOpen = useAppStore((s) => s.setTeamsOpen);
   const dataSource = useAppStore((s) => s.dataSource);
   const fishbowl = useAppStore((s) => s.fishbowl);
   const teamsAuth = useAppStore((s) => s.teamsAuth);
+
+  const blockers = useMemo(
+    () =>
+      buildBlockers({
+        salesOrders,
+        purchaseOrders,
+        parts,
+        setModule,
+        setFilterLowStock,
+        setHighlightPartIds,
+        setSelectedPartId,
+        setTeamsOpen,
+      }),
+    [
+      salesOrders,
+      purchaseOrders,
+      parts,
+      setModule,
+      setFilterLowStock,
+      setHighlightPartIds,
+      setSelectedPartId,
+      setTeamsOpen,
+    ],
+  );
+
+  const blockedCount = blockers.filter((b) => b.severity === "blocked").length;
+  const atRiskCount = blockers.filter((b) => b.severity === "at-risk").length;
+  const shortPicks = salesOrders.filter(
+    (s) => s.shortPick && s.status !== "Shipped",
+  ).length;
+  const dockWaiting = purchaseOrders.filter(
+    (p) => p.status !== "Received" && p.expectedDate <= DEMO_AS_OF,
+  ).length;
+  const readyToShip = salesOrders.filter((s) => s.status === "Packed").length;
+  const criticalParts = parts.filter((p) => p.status === "critical").length;
 
   const openSOs = salesOrders.filter((s) => s.status !== "Shipped").slice(0, 5);
   const openPOs = purchaseOrders
@@ -61,58 +292,6 @@ export function DashboardModule() {
   const picks = salesOrders
     .filter((s) => s.status === "Issued" || s.status === "Picking")
     .slice(0, 6);
-
-  const lowStock = parts.filter(
-    (p) => p.status === "low" || p.status === "critical",
-  ).length;
-  const invValue =
-    dataSource === "fishbowl"
-      ? parts.reduce((s, p) => s + p.onHand * (p.unitCost || 0), 0)
-      : kpis.inventoryValue;
-
-  const cards = [
-    {
-      label: "Inventory value",
-      value:
-        dataSource === "fishbowl" && invValue === 0
-          ? formatNumber(parts.reduce((s, p) => s + p.onHand, 0)) + " units"
-          : formatCurrency(invValue || kpis.inventoryValue),
-      icon: DollarSign,
-      tone: "text-primary",
-    },
-    {
-      label: "Parts in stock",
-      value: formatNumber(
-        dataSource === "fishbowl" ? parts.length : kpis.partsInStock,
-      ),
-      icon: Boxes,
-      tone: "text-primary",
-    },
-    {
-      label: "Low stock alerts",
-      value: String(dataSource === "fishbowl" ? lowStock : kpis.lowStockAlerts),
-      icon: AlertTriangle,
-      tone: "text-warning",
-    },
-    {
-      label: "Short / at-risk picks",
-      value: String(kpis.shortPicks),
-      icon: ClipboardList,
-      tone: "text-danger",
-    },
-    {
-      label: "Ready to ship",
-      value: String(kpis.readyToShip),
-      icon: PackageCheck,
-      tone: "text-success",
-    },
-    {
-      label: "Open work orders",
-      value: String(kpis.openWorkOrders),
-      icon: Wrench,
-      tone: "text-fg-muted",
-    },
-  ];
 
   const openAssistant = (prompt?: string) => {
     setLlmOpen(true);
@@ -123,38 +302,31 @@ export function DashboardModule() {
     }
   };
 
+  const firstBlocked = blockers.find((b) => b.severity === "blocked");
+
   return (
     <div className="space-y-5">
+      {/* Context strip — minimal chrome */}
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={() => setModule("sales")}>
-          <Plus className="h-4 w-4" />
-          New sales order
-        </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => setModule("purchasing")}
-        >
-          <Plus className="h-4 w-4" />
-          New purchase order
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setModule("inventory")}
-        >
-          <ScanLine className="h-4 w-4" />
-          Cycle count
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setModule("purchasing")}
-        >
-          <Truck className="h-4 w-4" />
-          Receive stock
-        </Button>
-        <Button size="sm" onClick={() => openAssistant()}>
+        <div className="mr-auto min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold tracking-tight text-fg">
+              What needs action today
+            </h2>
+            {dataSource === "fishbowl" ? (
+              <Badge variant="success">Fishbowl: {fishbowl.userFullName}</Badge>
+            ) : (
+              <Badge variant="muted">Demo · {DEMO_AS_OF_LABEL}</Badge>
+            )}
+            {teamsAuth.connected && (
+              <Badge variant="teams">Teams: {teamsAuth.displayName}</Badge>
+            )}
+          </div>
+          <p className="text-xs text-fg-muted">
+            Blocked work first — owner + the fix, not inventory vanity metrics
+          </p>
+        </div>
+        <Button size="sm" onClick={() => openAssistant("What is blocked today?")}>
           <Sparkles className="h-4 w-4" />
           Ask AI
         </Button>
@@ -166,39 +338,166 @@ export function DashboardModule() {
           <Cable className="h-4 w-4" />
           Connections
         </Button>
-        {dataSource === "fishbowl" ? (
-          <Badge variant="success">Fishbowl: {fishbowl.userFullName}</Badge>
-        ) : (
-          <Badge variant="muted">Demo · {DEMO_AS_OF_LABEL}</Badge>
-        )}
-        {teamsAuth.connected && (
-          <Badge variant="teams">Teams: {teamsAuth.displayName}</Badge>
-        )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
-        {cards.map((c) => {
-          const Icon = c.icon;
-          return (
-            <div
-              key={c.label}
-              className="rounded-xl border border-border bg-bg-elevated p-3 shadow-sm"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-fg-muted">
-                  {c.label}
-                </span>
-                <Icon className={`h-4 w-4 ${c.tone}`} />
-              </div>
-              <div className="mt-2 text-xl font-semibold tracking-tight tabular text-fg">
-                {c.value}
-              </div>
+      {/* Operator pulse — action counts, not $ inventory */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <PulseCard
+          label="Blocked now"
+          value={String(blockedCount)}
+          tone="danger"
+          hint="Cannot ship / pick / receive"
+        />
+        <PulseCard
+          label="At risk"
+          value={String(atRiskCount)}
+          tone="warning"
+          hint="Due soon or partial"
+        />
+        <PulseCard
+          label="Short picks"
+          value={String(shortPicks)}
+          tone="danger"
+          hint="Shortage on open SOs"
+        />
+        <PulseCard
+          label="Ready to ship"
+          value={String(readyToShip)}
+          tone="success"
+          hint="Packed · stage dock"
+        />
+      </div>
+
+      {/* Primary board: blocked / owner / fix */}
+      <section className="overflow-hidden rounded-xl border border-border bg-bg-elevated shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-bg-subtle/60 px-3 py-2.5 sm:px-4">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 text-danger" />
+            <div>
+              <h3 className="text-sm font-semibold text-fg">
+                Today's blockers
+              </h3>
+              <p className="text-[11px] text-fg-muted">
+                {blockedCount} blocked · {atRiskCount} at risk · {dockWaiting}{" "}
+                dock · {criticalParts} critical SKUs
+              </p>
             </div>
-          );
-        })}
+          </div>
+          {firstBlocked && (
+            <Button size="sm" onClick={firstBlocked.run}>
+              Fix top item
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </div>
+
+        <ul className="divide-y divide-border">
+          {blockers.length === 0 && (
+            <li className="flex items-center gap-3 px-4 py-8 text-sm text-fg-muted">
+              <CheckCircle2 className="h-5 w-5 text-success" />
+              Nothing blocked for {DEMO_AS_OF_LABEL}. Floor is clear.
+            </li>
+          )}
+          {blockers.map((b) => {
+            const meta = severityMeta[b.severity];
+            return (
+              <li
+                key={b.id}
+                className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-4"
+              >
+                <div
+                  className={cn("hidden h-12 w-1 shrink-0 rounded-full sm:block", meta.bar)}
+                  aria-hidden
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                    <Badge variant={meta.badge}>{meta.label}</Badge>
+                    <span className="text-[11px] font-medium uppercase tracking-wide text-fg-subtle">
+                      {b.kind}
+                    </span>
+                  </div>
+                  <div className="truncate text-sm font-semibold text-fg">
+                    {b.title}
+                  </div>
+                  <div className="truncate text-xs text-fg-muted">{b.detail}</div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2 sm:w-[160px]">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-muted text-[11px] font-semibold text-primary">
+                    {b.ownerInitials}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1 truncate text-xs font-semibold text-fg">
+                      <UserRound className="h-3 w-3 text-fg-subtle" />
+                      {b.owner}
+                    </div>
+                    <div className="truncate text-[11px] text-fg-muted">
+                      {b.ownerRole}
+                    </div>
+                  </div>
+                </div>
+
+                <Button
+                  size="sm"
+                  variant={b.severity === "blocked" ? "default" : "outline"}
+                  className="w-full shrink-0 sm:w-auto"
+                  onClick={b.run}
+                >
+                  {b.actionLabel}
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      {/* Quick actions for the floor */}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-fg-muted">
+          Quick fix
+        </span>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => setModule("sales")}
+        >
+          <ClipboardList className="h-4 w-4" />
+          Clear short picks
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => setModule("purchasing")}
+        >
+          <Truck className="h-4 w-4" />
+          Receive dock
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setModule("inventory");
+            setFilterLowStock(true);
+          }}
+        >
+          <ScanLine className="h-4 w-4" />
+          Critical stock
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => setModule("sales")}>
+          <PackageCheck className="h-4 w-4" />
+          Stage ready-to-ship
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => setModule("sales")}
+        >
+          <Plus className="h-4 w-4" />
+          New SO
+        </Button>
       </div>
 
-      {/* AI prompt strip — always visible on dashboard */}
+      {/* AI — secondary helper after the board */}
       <div className="rounded-xl border border-primary/25 bg-primary-muted/40 p-3 shadow-sm sm:p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -208,7 +507,7 @@ export function DashboardModule() {
             <div>
               <div className="text-sm font-semibold text-fg">Ops Assistant</div>
               <p className="text-xs text-fg-muted">
-                Ask about stock, orders, or today's floor plan
+                Ask who owns a blocker or how to clear it
               </p>
             </div>
           </div>
@@ -217,7 +516,10 @@ export function DashboardModule() {
           </Button>
         </div>
         <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-          {aiSampleQuestions.map((q) => (
+          {[
+            "What is blocked today?",
+            ...aiSampleQuestions.slice(0, 4),
+          ].map((q) => (
             <button
               key={q}
               type="button"
@@ -230,136 +532,7 @@ export function DashboardModule() {
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="rounded-xl border border-border bg-bg-elevated p-4 shadow-sm lg:col-span-2">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold">Inventory value YTD</h2>
-              <p className="text-xs text-fg-muted">
-                Jan–Aug 2026 · millions USD · as of {DEMO_AS_OF_LABEL}
-              </p>
-            </div>
-            <span className="text-xs font-medium text-fg-muted">
-              Avg days: {kpis.avgDaysInInventory}
-            </span>
-          </div>
-          <div className="h-52 w-full min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                data={inventoryValueYtd}
-                margin={{ top: 4, right: 8, left: 0, bottom: 0 }}
-              >
-                <defs>
-                  <linearGradient id="invFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop
-                      offset="0%"
-                      stopColor="var(--color-primary)"
-                      stopOpacity={0.25}
-                    />
-                    <stop
-                      offset="100%"
-                      stopColor="var(--color-primary)"
-                      stopOpacity={0}
-                    />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid
-                  stroke="var(--color-border)"
-                  strokeDasharray="3 3"
-                />
-                <XAxis
-                  dataKey="month"
-                  interval={0}
-                  tick={{ fontSize: 11, fill: "var(--color-fg-muted)" }}
-                />
-                <YAxis
-                  tick={{ fontSize: 11, fill: "var(--color-fg-muted)" }}
-                  width={36}
-                  domain={[1, 1.55]}
-                  tickFormatter={(v) => `$${v}`}
-                />
-                <Tooltip
-                  formatter={(value) => [
-                    `$${Number(value).toFixed(2)}M`,
-                    "Inv value",
-                  ]}
-                  labelFormatter={(label) => `${label} 2026`}
-                  contentStyle={{
-                    background: "var(--color-bg-elevated)",
-                    border: "1px solid var(--color-border)",
-                    borderRadius: 8,
-                    fontSize: 12,
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="value"
-                  stroke="var(--color-primary)"
-                  fill="url(#invFill)"
-                  strokeWidth={2}
-                  isAnimationActive={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="mt-1 flex justify-between text-[10px] text-fg-subtle">
-            <span>Jan</span>
-            <span className="font-medium text-primary">Aug · ${inventoryValueYtd[7].value}M</span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-border bg-bg-elevated p-4 shadow-sm">
-          <h2 className="text-sm font-semibold">Stock loss</h2>
-          <p className="mb-2 text-xs text-fg-muted">
-            $ thousands · August 2026 MTD
-          </p>
-          <div className="h-44">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={stockLossData}
-                  dataKey="value"
-                  nameKey="name"
-                  innerRadius={48}
-                  outerRadius={70}
-                  paddingAngle={2}
-                  isAnimationActive={false}
-                >
-                  {stockLossData.map((_, i) => (
-                    <Cell key={i} fill={pieColors[i % pieColors.length]} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  contentStyle={{
-                    background: "var(--color-bg-elevated)",
-                    border: "1px solid var(--color-border)",
-                    borderRadius: 8,
-                    fontSize: 12,
-                  }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-          <ul className="mt-1 space-y-1">
-            {stockLossData.map((d, i) => (
-              <li
-                key={d.name}
-                className="flex items-center justify-between text-xs text-fg-muted"
-              >
-                <span className="flex items-center gap-2">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ background: pieColors[i] }}
-                  />
-                  {d.name}
-                </span>
-                <span className="tabular font-medium text-fg">${d.value}k</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-
+      {/* Supporting lists */}
       <div className="grid gap-4 lg:grid-cols-3">
         <Tile
           title="Open sales orders"
@@ -369,10 +542,12 @@ export function DashboardModule() {
           <ul className="divide-y divide-border">
             {openSOs.map((s) => (
               <li key={s.id} className="flex items-center gap-2 py-2 text-sm">
+                <AvailabilityDot state={s.shortPick ? "red" : "green"} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{s.number}</div>
                   <div className="truncate text-xs text-fg-muted">
                     {s.customer} · {s.status}
+                    {s.shortPick ? " · short" : ""}
                   </div>
                 </div>
                 <span className="tabular text-xs font-medium">
@@ -384,9 +559,9 @@ export function DashboardModule() {
         </Tile>
 
         <Tile
-          title="Open purchase orders"
+          title="Dock / open POs"
           action={() => setModule("purchasing")}
-          actionLabel="View all"
+          actionLabel="Receive"
         >
           <ul className="divide-y divide-border">
             {openPOs.map((p) => (
@@ -394,7 +569,8 @@ export function DashboardModule() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{p.number}</div>
                   <div className="truncate text-xs text-fg-muted">
-                    {p.vendor} · {p.status}
+                    {p.vendor} · exp {p.expectedDate}
+                    {p.expectedDate <= DEMO_AS_OF ? " · due" : ""}
                   </div>
                 </div>
                 <span className="text-xs text-fg-muted">{p.receivedPct}%</span>
@@ -404,7 +580,7 @@ export function DashboardModule() {
         </Tile>
 
         <Tile
-          title="Items to be picked"
+          title="Active picks"
           action={() => setModule("sales")}
           actionLabel="Picks"
         >
@@ -424,6 +600,7 @@ export function DashboardModule() {
                   <div className="truncate font-medium">{s.number}</div>
                   <div className="truncate text-xs text-fg-muted">
                     Due {s.dueDate} · {s.priority}
+                    {s.shortPick ? " · BLOCKED" : ""}
                   </div>
                 </div>
               </li>
@@ -431,6 +608,169 @@ export function DashboardModule() {
           </ul>
         </Tile>
       </div>
+
+      {/* Secondary analytics — below the fold */}
+      <details className="group rounded-xl border border-border bg-bg-elevated shadow-sm">
+        <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-fg marker:content-none [&::-webkit-details-marker]:hidden">
+          <span className="flex items-center justify-between gap-2">
+            Health & value (secondary)
+            <span className="text-xs font-normal text-fg-muted group-open:hidden">
+              Inv ${ (kpis.inventoryValue / 1_000_000).toFixed(2) }M · avg days{" "}
+              {kpis.avgDaysInInventory}
+            </span>
+            <span className="hidden text-xs font-normal text-fg-muted group-open:inline">
+              Hide charts
+            </span>
+          </span>
+        </summary>
+        <div className="grid gap-4 border-t border-border p-4 lg:grid-cols-3">
+          <div className="lg:col-span-2">
+            <div className="mb-2">
+              <h2 className="text-sm font-semibold">Inventory value YTD</h2>
+              <p className="text-xs text-fg-muted">
+                Jan–Aug 2026 · as of {DEMO_AS_OF_LABEL}
+              </p>
+            </div>
+            <div className="h-48 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  data={inventoryValueYtd}
+                  margin={{ top: 4, right: 8, left: 0, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="invFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop
+                        offset="0%"
+                        stopColor="var(--color-primary)"
+                        stopOpacity={0.25}
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor="var(--color-primary)"
+                        stopOpacity={0}
+                      />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid
+                    stroke="var(--color-border)"
+                    strokeDasharray="3 3"
+                  />
+                  <XAxis
+                    dataKey="month"
+                    interval={0}
+                    tick={{ fontSize: 11, fill: "var(--color-fg-muted)" }}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: "var(--color-fg-muted)" }}
+                    width={36}
+                    domain={[1, 1.55]}
+                    tickFormatter={(v) => `$${v}`}
+                  />
+                  <Tooltip
+                    formatter={(value) => [
+                      `$${Number(value).toFixed(2)}M`,
+                      "Inv value",
+                    ]}
+                    labelFormatter={(label) => `${label} 2026`}
+                    contentStyle={{
+                      background: "var(--color-bg-elevated)",
+                      border: "1px solid var(--color-border)",
+                      borderRadius: 8,
+                      fontSize: 12,
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="value"
+                    stroke="var(--color-primary)"
+                    fill="url(#invFill)"
+                    strokeWidth={2}
+                    isAnimationActive={false}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold">Stock loss</h2>
+            <p className="mb-2 text-xs text-fg-muted">August 2026 MTD ($k)</p>
+            <div className="h-40">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={stockLossData}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={40}
+                    outerRadius={62}
+                    paddingAngle={2}
+                    isAnimationActive={false}
+                  >
+                    {stockLossData.map((_, i) => (
+                      <Cell key={i} fill={pieColors[i % pieColors.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    contentStyle={{
+                      background: "var(--color-bg-elevated)",
+                      border: "1px solid var(--color-border)",
+                      borderRadius: 8,
+                      fontSize: 12,
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            <ul className="mt-1 space-y-1">
+              {stockLossData.map((d, i) => (
+                <li
+                  key={d.name}
+                  className="flex items-center justify-between text-xs text-fg-muted"
+                >
+                  <span className="flex items-center gap-2">
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ background: pieColors[i] }}
+                    />
+                    {d.name}
+                  </span>
+                  <span className="tabular font-medium text-fg">${d.value}k</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function PulseCard({
+  label,
+  value,
+  tone,
+  hint,
+}: {
+  label: string;
+  value: string;
+  tone: "danger" | "warning" | "success" | "muted";
+  hint: string;
+}) {
+  const valueTone =
+    tone === "danger"
+      ? "text-danger"
+      : tone === "warning"
+        ? "text-warning"
+        : tone === "success"
+          ? "text-success"
+          : "text-fg";
+  return (
+    <div className="rounded-xl border border-border bg-bg-elevated p-3 shadow-sm">
+      <div className="text-[11px] font-medium text-fg-muted">{label}</div>
+      <div className={cn("mt-1 text-2xl font-semibold tabular tracking-tight", valueTone)}>
+        {value}
+      </div>
+      <div className="mt-0.5 text-[10px] text-fg-subtle">{hint}</div>
     </div>
   );
 }
