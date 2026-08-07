@@ -27,10 +27,8 @@ import { DEMO_AS_OF_LABEL } from "@/data/mock";
 import { cn } from "@/lib/utils";
 import { WidgetBody } from "./widget-bodies";
 import { WidgetCatalogPanel, WidgetMenuButton } from "./widget-menu";
-import {
-  BoardLayoutTools,
-  WidgetConfigPanel,
-} from "./widget-config-panel";
+import { BoardLayoutTools, WidgetConfigPanel } from "./widget-config-panel";
+import { WidgetExceptionPaths } from "./widget-exceptions";
 
 /** Keep class strings static so Tailwind v4 picks them up. */
 const SIZE_SPAN: Record<WidgetSize, string> = {
@@ -63,9 +61,7 @@ export function WidgetBoard() {
 
   const userId = user?.id ?? "anonymous";
   const displayName =
-    user?.displayName?.split(" ")[0] ??
-    fishbowl.userFullName?.split(" ")[0] ??
-    "Operator";
+    user?.displayName?.split(" ")[0] ?? fishbowl.userFullName?.split(" ")[0] ?? "Operator";
 
   useEffect(() => {
     hydrateForUser(userId);
@@ -91,15 +87,11 @@ export function WidgetBoard() {
               {displayName}'s board
             </h2>
             {dataSource === "fishbowl" ? (
-              <Badge variant="success">
-                Fishbowl: {fishbowl.userFullName}
-              </Badge>
+              <Badge variant="success">Fishbowl: {fishbowl.userFullName}</Badge>
             ) : (
               <Badge variant="muted">Demo · {DEMO_AS_OF_LABEL}</Badge>
             )}
-            {teamsAuth.connected && (
-              <Badge variant="teams">Teams: {teamsAuth.displayName}</Badge>
-            )}
+            {teamsAuth.connected && <Badge variant="teams">Teams: {teamsAuth.displayName}</Badge>}
           </div>
           <p className="text-xs text-fg-muted">
             Customize widgets — size, filters, density, pin, export your layout
@@ -149,9 +141,8 @@ export function WidgetBoard() {
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary-muted/50 px-3 py-2 text-xs text-fg">
           <GripVertical className="h-4 w-4 shrink-0 text-primary" />
           <span>
-            Drag to reorder · size chips ·{" "}
-            <Settings2 className="inline h-3 w-3" /> settings for filters,
-            density, pin · open{" "}
+            Drag to reorder · size chips · <Settings2 className="inline h-3 w-3" /> settings for
+            filters, density, pin · open{" "}
             <button
               type="button"
               className="font-semibold text-primary underline-offset-2 hover:underline"
@@ -170,8 +161,8 @@ export function WidgetBoard() {
           <div>
             <div className="text-sm font-semibold text-fg">Empty board</div>
             <p className="mt-1 max-w-sm text-xs text-fg-muted">
-              Add Fishbowl functions from the Widgets menu — picks, receiving,
-              inventory, manufacturing, reports, and more.
+              Add Fishbowl functions from the Widgets menu — picks, receiving, inventory,
+              manufacturing, reports, and more.
             </p>
           </div>
           <Button size="sm" onClick={() => setMenuOpen(true)}>
@@ -286,18 +277,12 @@ function WidgetCard({
 
         <button
           type="button"
-          onClick={() =>
-            updateConfig(placed.instanceId, { collapsed: !collapsed })
-          }
+          onClick={() => updateConfig(placed.instanceId, { collapsed: !collapsed })}
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-bg-elevated hover:text-fg"
           aria-label={collapsed ? "Expand widget" : "Collapse widget"}
           title={collapsed ? "Expand" : "Collapse"}
         >
-          {collapsed ? (
-            <ChevronRight className="h-4 w-4" />
-          ) : (
-            <ChevronDown className="h-4 w-4" />
-          )}
+          {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
         </button>
 
         <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary-muted text-primary">
@@ -305,12 +290,7 @@ function WidgetCard({
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 truncate text-sm font-semibold text-fg">
-            {cfg.pinned && (
-              <Pin
-                className="h-3 w-3 shrink-0 text-primary"
-                aria-label="Pinned"
-              />
-            )}
+            {cfg.pinned && <Pin className="h-3 w-3 shrink-0 text-primary" aria-label="Pinned" />}
             <span className="truncate">{title}</span>
           </div>
           {cfg.showMeta && (
@@ -362,13 +342,11 @@ function WidgetCard({
         </div>
       </header>
       {!collapsed && (
-        <div
-          className={cn(
-            "min-h-0 flex-1",
-            cfg.density === "compact" ? "p-2" : "p-3",
-          )}
-        >
+        <div className={cn("min-h-0 flex-1", cfg.density === "compact" ? "p-2" : "p-3")}>
           <WidgetBody widgetId={placed.widgetId} config={cfg} />
+          {cfg.showExceptions !== false && (
+            <WidgetExceptionPaths widgetId={placed.widgetId} density={cfg.density} />
+          )}
         </div>
       )}
     </section>

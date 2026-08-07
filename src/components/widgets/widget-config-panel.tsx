@@ -1,13 +1,5 @@
 import { useMemo, useRef, type ReactNode } from "react";
-import {
-  Copy,
-  Download,
-  Pin,
-  RotateCcw,
-  Settings2,
-  Upload,
-  X,
-} from "lucide-react";
+import { Copy, Download, Pin, RotateCcw, Settings2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +14,8 @@ import {
   type WidgetStatusFilter,
 } from "@/lib/widgets/catalog";
 import { useWidgetLayoutStore } from "@/store/widget-layout-store";
+import { getWidgetExceptions } from "@/lib/widgets/exceptions";
+import { WidgetExceptionPaths } from "./widget-exceptions";
 
 const DENSITIES: { id: WidgetDensity; label: string; hint: string }[] = [
   { id: "comfortable", label: "Comfortable", hint: "Larger rows" },
@@ -78,8 +72,7 @@ export function WidgetConfigPanel() {
   const opts = def.configOptions;
   const Icon = def.icon;
 
-  const patch = (p: Partial<WidgetConfig>) =>
-    updateConfig(placed.instanceId, p);
+  const patch = (p: Partial<WidgetConfig>) => updateConfig(placed.instanceId, p);
 
   return (
     <>
@@ -101,9 +94,7 @@ export function WidgetConfigPanel() {
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <Settings2 className="h-3.5 w-3.5 text-fg-subtle" />
-              <h2 className="truncate text-sm font-semibold text-fg">
-                Widget settings
-              </h2>
+              <h2 className="truncate text-sm font-semibold text-fg">Widget settings</h2>
             </div>
             <p className="truncate text-xs text-fg-muted">
               {def.name} · {def.fishbowlFn}
@@ -165,10 +156,7 @@ export function WidgetConfigPanel() {
           </Field>
 
           {opts.rows && (
-            <Field
-              label="Row limit"
-              hint={`Show up to ${cfg.rowLimit} rows in lists`}
-            >
+            <Field label="Row limit" hint={`Show up to ${cfg.rowLimit} rows in lists`}>
               <div className="flex items-center gap-3">
                 <input
                   type="range"
@@ -176,9 +164,7 @@ export function WidgetConfigPanel() {
                   max={15}
                   step={1}
                   value={cfg.rowLimit}
-                  onChange={(e) =>
-                    patch({ rowLimit: Number(e.target.value) })
-                  }
+                  onChange={(e) => patch({ rowLimit: Number(e.target.value) })}
                   className="h-2 w-full accent-[var(--color-primary)]"
                   aria-label="Row limit"
                 />
@@ -256,10 +242,7 @@ export function WidgetConfigPanel() {
                       : "border-border hover:bg-bg-subtle",
                   )}
                 >
-                  <span
-                    className={cn("h-3 w-3 rounded-full", a.swatch)}
-                    aria-hidden
-                  />
+                  <span className={cn("h-3 w-3 rounded-full", a.swatch)} aria-hidden />
                   {a.label}
                 </button>
               ))}
@@ -287,8 +270,24 @@ export function WidgetConfigPanel() {
                 checked={cfg.showMeta}
                 onChange={(v) => patch({ showMeta: v })}
               />
+              <ToggleRow
+                label="Exception paths coach"
+                description="Missing data, wrong input, approval, outage, and what to do next"
+                checked={cfg.showExceptions !== false}
+                onChange={(v) => patch({ showExceptions: v })}
+              />
             </div>
           </Field>
+
+          <div className="rounded-lg border border-warning/25 bg-warning-bg/30 p-3">
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-warning">
+              Exception coach
+            </div>
+            <p className="mb-2 text-xs leading-snug text-fg-muted">
+              {getWidgetExceptions(placed.widgetId).coaching}
+            </p>
+            <WidgetExceptionPaths widgetId={placed.widgetId} density="compact" defaultOpen />
+          </div>
 
           <div className="rounded-lg border border-border bg-bg-subtle/50 p-3">
             <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">
@@ -330,6 +329,7 @@ export function WidgetConfigPanel() {
                 pinned: false,
                 showMeta: true,
                 accent: "none",
+                showExceptions: true,
               });
               toast.message("Settings reset for this widget");
             }}
@@ -413,15 +413,7 @@ export function BoardLayoutTools() {
   );
 }
 
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: ReactNode;
-}) {
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <div>
       <div className="mb-1.5 text-xs font-semibold text-fg">{label}</div>
@@ -431,15 +423,7 @@ function Field({
   );
 }
 
-function Chip({
-  label,
-  active,
-  onClick,
-}: {
-  label: string;
-  active: boolean;
-  onClick: () => void;
-}) {
+function Chip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
   return (
     <button
       type="button"

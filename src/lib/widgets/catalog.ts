@@ -27,7 +27,6 @@ import {
   Sparkles,
   Truck,
   Users,
-  Warehouse,
   Wrench,
   Zap,
 } from "lucide-react";
@@ -81,30 +80,12 @@ export type WidgetCategory =
 
 export type WidgetDensity = "comfortable" | "compact";
 
-export type WidgetSortBy =
-  | "default"
-  | "priority"
-  | "due"
-  | "value"
-  | "status"
-  | "name";
+export type WidgetSortBy = "default" | "priority" | "due" | "value" | "status" | "name";
 
 export type WidgetStatusFilter =
-  | "all"
-  | "blocked"
-  | "rush"
-  | "critical"
-  | "open"
-  | "packed"
-  | "issued";
+  "all" | "blocked" | "rush" | "critical" | "open" | "packed" | "issued";
 
-export type WidgetAccent =
-  | "none"
-  | "primary"
-  | "danger"
-  | "warning"
-  | "success"
-  | "teams";
+export type WidgetAccent = "none" | "primary" | "danger" | "warning" | "success" | "teams";
 
 /** Advanced per-instance options (saved with layout). */
 export type WidgetConfig = {
@@ -121,6 +102,11 @@ export type WidgetConfig = {
   /** Show Fishbowl function subtitle under title */
   showMeta: boolean;
   accent: WidgetAccent;
+  /**
+   * Show operator exception coach (missing data, wrong input,
+   * approval, outage, what to do next) under the widget body.
+   */
+  showExceptions: boolean;
 };
 
 export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
@@ -134,14 +120,17 @@ export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
   pinned: false,
   showMeta: true,
   accent: "none",
+  showExceptions: true,
 };
 
-export function resolveConfig(
-  partial?: Partial<WidgetConfig> | null,
-): WidgetConfig {
+export function resolveConfig(partial?: Partial<WidgetConfig> | null): WidgetConfig {
   const merged = { ...DEFAULT_WIDGET_CONFIG, ...(partial ?? {}) };
   const rowLimit = Math.min(15, Math.max(3, Number(merged.rowLimit) || 6));
-  return { ...merged, rowLimit };
+  return {
+    ...merged,
+    rowLimit,
+    showExceptions: merged.showExceptions !== false,
+  };
 }
 
 export type WidgetDef = {
@@ -594,13 +583,9 @@ export function normalizePlaced(raw: unknown): PlacedWidget | null {
   const p = raw as Partial<PlacedWidget> & { widgetId?: string };
   if (!p.widgetId || !WIDGET_BY_ID[p.widgetId as WidgetId]) return null;
   const def = WIDGET_BY_ID[p.widgetId as WidgetId];
-  const size =
-    p.size && def.sizes.includes(p.size) ? p.size : def.defaultSize;
+  const size = p.size && def.sizes.includes(p.size) ? p.size : def.defaultSize;
   return {
-    instanceId:
-      typeof p.instanceId === "string" && p.instanceId
-        ? p.instanceId
-        : newInstanceId(),
+    instanceId: typeof p.instanceId === "string" && p.instanceId ? p.instanceId : newInstanceId(),
     widgetId: p.widgetId as WidgetId,
     size,
     config: resolveConfig(p.config),
@@ -609,9 +594,7 @@ export function normalizePlaced(raw: unknown): PlacedWidget | null {
 
 export function normalizeLayout(raw: unknown): PlacedWidget[] {
   if (!Array.isArray(raw)) return structuredClone(DEFAULT_LAYOUT);
-  const out = raw
-    .map(normalizePlaced)
-    .filter((p): p is PlacedWidget => p !== null);
+  const out = raw.map(normalizePlaced).filter((p): p is PlacedWidget => p !== null);
   return out.length ? out : structuredClone(DEFAULT_LAYOUT);
 }
 
