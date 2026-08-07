@@ -6,12 +6,14 @@ import {
   CheckCircle2,
   ClipboardList,
   PackageCheck,
-  Plus,
+  Play,
   ScanLine,
   Sparkles,
   Truck,
   UserRound,
+  RotateCcw,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   Area,
   AreaChart,
@@ -39,7 +41,10 @@ import {
   type SalesOrder,
 } from "@/data/mock";
 import { formatCurrency, cn } from "@/lib/utils";
-import { useAppStore } from "@/store/app-store";
+import {
+  useAppStore,
+  type QuickFixResult,
+} from "@/store/app-store";
 
 const pieColors = [
   "var(--color-primary)",
@@ -84,30 +89,41 @@ const severityMeta: Record<
   },
 };
 
+function notifyFix(result: QuickFixResult) {
+  if (result.ok) {
+    toast.success(result.message);
+  } else {
+    toast.error(result.message);
+  }
+}
+
 function buildBlockers(args: {
   salesOrders: SalesOrder[];
   purchaseOrders: PurchaseOrder[];
   parts: Part[];
+  clearShortPicks: (soId?: string) => QuickFixResult;
+  receiveDueDock: (poId?: string) => QuickFixResult;
+  restockCritical: (partId?: string) => QuickFixResult;
+  stageReadyToShip: (soId?: string) => QuickFixResult;
+  markSoStatus: (id: string, status: SalesOrder["status"]) => void;
   setModule: (m: "sales" | "purchasing" | "inventory") => void;
-  setFilterLowStock: (v: boolean) => void;
-  setHighlightPartIds: (ids: string[]) => void;
-  setSelectedPartId: (id: string | null) => void;
   setTeamsOpen: (v: boolean) => void;
 }): Blocker[] {
   const {
     salesOrders,
     purchaseOrders,
     parts,
+    clearShortPicks,
+    receiveDueDock,
+    restockCritical,
+    stageReadyToShip,
+    markSoStatus,
     setModule,
-    setFilterLowStock,
-    setHighlightPartIds,
-    setSelectedPartId,
     setTeamsOpen,
   } = args;
 
   const list: Blocker[] = [];
 
-  // Short picks — blocked fulfillment
   for (const so of salesOrders.filter(
     (s) =>
       s.shortPick &&
@@ -123,12 +139,11 @@ function buildBlockers(args: {
       owner: "Jordan Lee",
       ownerInitials: "JL",
       ownerRole: "Picker",
-      actionLabel: "Open order",
-      run: () => setModule("sales"),
+      actionLabel: "Clear short",
+      run: () => notifyFix(clearShortPicks(so.id)),
     });
   }
 
-  // Critical stock — blocks future picks
   for (const p of parts.filter((x) => x.status === "critical").slice(0, 4)) {
     list.push({
       id: `crit-${p.id}`,
@@ -139,21 +154,13 @@ function buildBlockers(args: {
       owner: "Sam Ortiz",
       ownerInitials: "SO",
       ownerRole: "Inventory",
-      actionLabel: "Cycle / adjust",
-      run: () => {
-        setModule("inventory");
-        setFilterLowStock(true);
-        setSelectedPartId(p.id);
-        setHighlightPartIds([p.id]);
-      },
+      actionLabel: "Restock now",
+      run: () => notifyFix(restockCritical(p.id)),
     });
   }
 
-  // Dock waiting — PO expected today or overdue, not fully received
   for (const po of purchaseOrders.filter(
-    (p) =>
-      p.status !== "Received" &&
-      p.expectedDate <= DEMO_AS_OF,
+    (p) => p.status !== "Received" && p.expectedDate <= DEMO_AS_OF,
   )) {
     list.push({
       id: `dock-${po.id}`,
@@ -164,12 +171,11 @@ function buildBlockers(args: {
       owner: "Priya Nair",
       ownerInitials: "PN",
       ownerRole: "Receiving",
-      actionLabel: "Receive stock",
-      run: () => setModule("purchasing"),
+      actionLabel: "Receive all",
+      run: () => notifyFix(receiveDueDock(po.id)),
     });
   }
 
-  // Rush due today still open
   for (const so of salesOrders.filter(
     (s) =>
       s.priority === "Rush" &&
@@ -177,6 +183,8 @@ function buildBlockers(args: {
       s.dueDate <= DEMO_AS_OF &&
       !s.shortPick,
   )) {
+    const packed = so.status === "Packed";
+    const issued = so.status === "Issued";
     list.push({
       id: `rush-${so.id}`,
       severity: "at-risk",
@@ -186,12 +194,27 @@ function buildBlockers(args: {
       owner: "Maya Chen",
       ownerInitials: "MC",
       ownerRole: "Floor lead",
-      actionLabel: "Push pick",
-      run: () => setModule("sales"),
+      actionLabel: packed ? "Ship now" : issued ? "Start pick" : "Advance pack",
+      run: () => {
+        if (packed) {
+          notifyFix(stageReadyToShip(so.id));
+        } else if (issued) {
+          markSoStatus(so.id, "Picking");
+          toast.success(`Started pick on ${so.number}`);
+        } else if (so.status === "Picking") {
+          markSoStatus(so.id, "Packed");
+          toast.success(`Packed ${so.number} — ready to stage`);
+        } else if (so.status === "Entered") {
+          markSoStatus(so.id, "Issued");
+          toast.success(`Issued ${so.number} to the floor`);
+        } else {
+          setModule("sales");
+          toast.message(`Open ${so.number} in Sales`);
+        }
+      },
     });
   }
 
-  // Low stock watch (not critical)
   for (const p of parts.filter((x) => x.status === "low").slice(0, 2)) {
     list.push({
       id: `low-${p.id}`,
@@ -202,17 +225,11 @@ function buildBlockers(args: {
       owner: "Sam Ortiz",
       ownerInitials: "SO",
       ownerRole: "Inventory",
-      actionLabel: "Review part",
-      run: () => {
-        setModule("inventory");
-        setFilterLowStock(true);
-        setSelectedPartId(p.id);
-        setHighlightPartIds([p.id]);
-      },
+      actionLabel: "Restock",
+      run: () => notifyFix(restockCritical(p.id)),
     });
   }
 
-  // Escalation path for floor lead coordination
   if (list.some((b) => b.severity === "blocked")) {
     list.push({
       id: "coord-teams",
@@ -224,7 +241,10 @@ function buildBlockers(args: {
       ownerInitials: "MC",
       ownerRole: "Floor lead",
       actionLabel: "Open Teams",
-      run: () => setTeamsOpen(true),
+      run: () => {
+        setTeamsOpen(true);
+        toast.message("Teams panel open — share the blocked list");
+      },
     });
   }
 
@@ -242,10 +262,14 @@ export function DashboardModule() {
   const parts = useAppStore((s) => s.parts);
   const setModule = useAppStore((s) => s.setModule);
   const setLlmOpen = useAppStore((s) => s.setLlmOpen);
-  const setFilterLowStock = useAppStore((s) => s.setFilterLowStock);
-  const setHighlightPartIds = useAppStore((s) => s.setHighlightPartIds);
-  const setSelectedPartId = useAppStore((s) => s.setSelectedPartId);
   const setTeamsOpen = useAppStore((s) => s.setTeamsOpen);
+  const clearShortPicks = useAppStore((s) => s.clearShortPicks);
+  const receiveDueDock = useAppStore((s) => s.receiveDueDock);
+  const restockCritical = useAppStore((s) => s.restockCritical);
+  const stageReadyToShip = useAppStore((s) => s.stageReadyToShip);
+  const startOpenPicks = useAppStore((s) => s.startOpenPicks);
+  const markSoStatus = useAppStore((s) => s.markSoStatus);
+  const restoreDemoData = useAppStore((s) => s.restoreDemoData);
   const dataSource = useAppStore((s) => s.dataSource);
   const fishbowl = useAppStore((s) => s.fishbowl);
   const teamsAuth = useAppStore((s) => s.teamsAuth);
@@ -256,20 +280,24 @@ export function DashboardModule() {
         salesOrders,
         purchaseOrders,
         parts,
+        clearShortPicks,
+        receiveDueDock,
+        restockCritical,
+        stageReadyToShip,
+        markSoStatus,
         setModule,
-        setFilterLowStock,
-        setHighlightPartIds,
-        setSelectedPartId,
         setTeamsOpen,
       }),
     [
       salesOrders,
       purchaseOrders,
       parts,
+      clearShortPicks,
+      receiveDueDock,
+      restockCritical,
+      stageReadyToShip,
+      markSoStatus,
       setModule,
-      setFilterLowStock,
-      setHighlightPartIds,
-      setSelectedPartId,
       setTeamsOpen,
     ],
   );
@@ -284,6 +312,9 @@ export function DashboardModule() {
   ).length;
   const readyToShip = salesOrders.filter((s) => s.status === "Packed").length;
   const criticalParts = parts.filter((p) => p.status === "critical").length;
+  const issuedClear = salesOrders.filter(
+    (s) => s.status === "Issued" && !s.shortPick,
+  ).length;
 
   const openSOs = salesOrders.filter((s) => s.status !== "Shipped").slice(0, 5);
   const openPOs = purchaseOrders
@@ -302,11 +333,14 @@ export function DashboardModule() {
     }
   };
 
+  const runBulk = (fn: () => QuickFixResult) => {
+    notifyFix(fn());
+  };
+
   const firstBlocked = blockers.find((b) => b.severity === "blocked");
 
   return (
     <div className="space-y-5">
-      {/* Context strip — minimal chrome */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="mr-auto min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -323,7 +357,7 @@ export function DashboardModule() {
             )}
           </div>
           <p className="text-xs text-fg-muted">
-            Blocked work first — owner + the fix, not inventory vanity metrics
+            Blocked work first — owner + one-click fix, not inventory vanity metrics
           </p>
         </div>
         <Button size="sm" onClick={() => openAssistant("What is blocked today?")}>
@@ -340,7 +374,6 @@ export function DashboardModule() {
         </Button>
       </div>
 
-      {/* Operator pulse — action counts, not $ inventory */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <PulseCard
           label="Blocked now"
@@ -368,7 +401,6 @@ export function DashboardModule() {
         />
       </div>
 
-      {/* Primary board: blocked / owner / fix */}
       <section className="overflow-hidden rounded-xl border border-border bg-bg-elevated shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-bg-subtle/60 px-3 py-2.5 sm:px-4">
           <div className="flex items-center gap-2">
@@ -393,9 +425,24 @@ export function DashboardModule() {
 
         <ul className="divide-y divide-border">
           {blockers.length === 0 && (
-            <li className="flex items-center gap-3 px-4 py-8 text-sm text-fg-muted">
-              <CheckCircle2 className="h-5 w-5 text-success" />
-              Nothing blocked for {DEMO_AS_OF_LABEL}. Floor is clear.
+            <li className="flex flex-col items-start gap-3 px-4 py-8 sm:flex-row sm:items-center">
+              <div className="flex items-center gap-3 text-sm text-fg-muted">
+                <CheckCircle2 className="h-5 w-5 text-success" />
+                Nothing blocked for {DEMO_AS_OF_LABEL}. Floor is clear.
+              </div>
+              {dataSource === "demo" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    restoreDemoData();
+                    toast.message("Demo data restored — blockers reloaded");
+                  }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset demo
+                </Button>
+              )}
             </li>
           )}
           {blockers.map((b) => {
@@ -406,7 +453,10 @@ export function DashboardModule() {
                 className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-4"
               >
                 <div
-                  className={cn("hidden h-12 w-1 shrink-0 rounded-full sm:block", meta.bar)}
+                  className={cn(
+                    "hidden h-12 w-1 shrink-0 rounded-full sm:block",
+                    meta.bar,
+                  )}
                   aria-hidden
                 />
                 <div className="min-w-0 flex-1">
@@ -451,7 +501,6 @@ export function DashboardModule() {
         </ul>
       </section>
 
-      {/* Quick actions for the floor */}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-fg-muted">
           Quick fix
@@ -459,45 +508,88 @@ export function DashboardModule() {
         <Button
           size="sm"
           variant="outline"
-          onClick={() => setModule("sales")}
+          disabled={shortPicks === 0}
+          onClick={() => runBulk(() => clearShortPicks())}
         >
           <ClipboardList className="h-4 w-4" />
           Clear short picks
+          {shortPicks > 0 && (
+            <span className="ml-0.5 rounded-full bg-danger/15 px-1.5 text-[10px] font-semibold tabular text-danger">
+              {shortPicks}
+            </span>
+          )}
         </Button>
         <Button
           size="sm"
           variant="outline"
-          onClick={() => setModule("purchasing")}
+          disabled={dockWaiting === 0}
+          onClick={() => runBulk(() => receiveDueDock())}
         >
           <Truck className="h-4 w-4" />
           Receive dock
+          {dockWaiting > 0 && (
+            <span className="ml-0.5 rounded-full bg-warning/20 px-1.5 text-[10px] font-semibold tabular text-warning">
+              {dockWaiting}
+            </span>
+          )}
         </Button>
         <Button
           size="sm"
           variant="outline"
-          onClick={() => {
-            setModule("inventory");
-            setFilterLowStock(true);
-          }}
+          disabled={criticalParts === 0}
+          onClick={() => runBulk(() => restockCritical())}
         >
           <ScanLine className="h-4 w-4" />
-          Critical stock
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => setModule("sales")}>
-          <PackageCheck className="h-4 w-4" />
-          Stage ready-to-ship
+          Restock critical
+          {criticalParts > 0 && (
+            <span className="ml-0.5 rounded-full bg-danger/15 px-1.5 text-[10px] font-semibold tabular text-danger">
+              {criticalParts}
+            </span>
+          )}
         </Button>
         <Button
           size="sm"
-          variant="ghost"
-          onClick={() => setModule("sales")}
+          variant="outline"
+          disabled={readyToShip === 0}
+          onClick={() => runBulk(() => stageReadyToShip())}
         >
-          <Plus className="h-4 w-4" />
-          New SO
+          <PackageCheck className="h-4 w-4" />
+          Stage ready-to-ship
+          {readyToShip > 0 && (
+            <span className="ml-0.5 rounded-full bg-success/15 px-1.5 text-[10px] font-semibold tabular text-success">
+              {readyToShip}
+            </span>
+          )}
         </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={issuedClear === 0}
+          onClick={() => runBulk(() => startOpenPicks())}
+        >
+          <Play className="h-4 w-4" />
+          Start open picks
+          {issuedClear > 0 && (
+            <span className="ml-0.5 rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold tabular text-primary">
+              {issuedClear}
+            </span>
+          )}
+        </Button>
+        {dataSource === "demo" && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              restoreDemoData();
+              toast.message("Demo data restored");
+            }}
+          >
+            <RotateCcw className="h-4 w-4" />
+            Reset demo
+          </Button>
+        )}
       </div>
 
-      {/* AI — secondary helper after the board */}
       <div className="rounded-xl border border-primary/25 bg-primary-muted/40 p-3 shadow-sm sm:p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -532,7 +624,6 @@ export function DashboardModule() {
         </div>
       </div>
 
-      {/* Supporting lists */}
       <div className="grid gap-4 lg:grid-cols-3">
         <Tile
           title="Open sales orders"
@@ -609,7 +700,6 @@ export function DashboardModule() {
         </Tile>
       </div>
 
-      {/* Secondary analytics — below the fold */}
       <details className="group rounded-xl border border-border bg-bg-elevated shadow-sm">
         <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-fg marker:content-none [&::-webkit-details-marker]:hidden">
           <span className="flex items-center justify-between gap-2">
@@ -767,7 +857,12 @@ function PulseCard({
   return (
     <div className="rounded-xl border border-border bg-bg-elevated p-3 shadow-sm">
       <div className="text-[11px] font-medium text-fg-muted">{label}</div>
-      <div className={cn("mt-1 text-2xl font-semibold tabular tracking-tight", valueTone)}>
+      <div
+        className={cn(
+          "mt-1 text-2xl font-semibold tabular tracking-tight",
+          valueTone,
+        )}
+      >
         {value}
       </div>
       <div className="mt-0.5 text-[10px] text-fg-subtle">{hint}</div>
