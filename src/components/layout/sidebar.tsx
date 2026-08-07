@@ -20,7 +20,7 @@ const nav: {
 }[] = [
   {
     id: "dashboard",
-    label: "Dashboard",
+    label: "My Board",
     icon: LayoutDashboard,
     group: "Operations",
   },
@@ -138,7 +138,6 @@ export function Sidebar() {
 export function MobileTabBar() {
   const module = useAppStore((s) => s.module);
   const setModule = useAppStore((s) => s.setModule);
-  // Keep 5 primary tabs on mobile; connections available from dashboard shortcut/topbar
   const items = nav.filter((n) => n.id !== "connections").slice(0, 5);
 
   return (
@@ -157,7 +156,9 @@ export function MobileTabBar() {
             )}
           >
             <Icon className="h-5 w-5" />
-            <span className="truncate px-0.5">{item.label.split(" ")[0]}</span>
+            <span className="truncate px-0.5">
+              {item.id === "dashboard" ? "Board" : item.label.split(" ")[0]}
+            </span>
           </button>
         );
       })}

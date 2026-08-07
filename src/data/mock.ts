@@ -393,6 +393,7 @@ export const kpis = {
   readyToShip: salesOrders.filter((s) => s.status === "Packed").length,
   openWorkOrders: 7,
   avgDaysInInventory: 42,
+  fillRate: 96.4,
 };
 
 export const teamChannels: TeamChannel[] = [

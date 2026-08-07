@@ -1,6 +1,7 @@
 import {
   Bell,
   Cable,
+  LayoutGrid,
   MessageSquare,
   Moon,
   PanelRightOpen,
@@ -14,11 +15,12 @@ import { UserButton, SignedIn, SignedOut } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { Link } from "@tanstack/react-router";
 import { useAppStore, type ModuleId } from "@/store/app-store";
+import { useWidgetLayoutStore } from "@/store/widget-layout-store";
 
 const titles: Record<ModuleId, { title: string; subtitle: string }> = {
   dashboard: {
-    title: "Operations Dashboard",
-    subtitle: "Real-time warehouse health and open work",
+    title: "My Board",
+    subtitle: "Your Fishbowl widgets — arrange for how you work",
   },
   inventory: {
     title: "Inventory",
@@ -51,6 +53,7 @@ export function Topbar() {
   const fishbowl = useAppStore((s) => s.fishbowl);
   const teamsAuth = useAppStore((s) => s.teamsAuth);
   const dataSource = useAppStore((s) => s.dataSource);
+  const setMenuOpen = useWidgetLayoutStore((s) => s.setMenuOpen);
   const { user, isPending } = useCurrentUserState();
   const meta = titles[module];
 
@@ -93,6 +96,19 @@ export function Topbar() {
       </div>
 
       <div className="flex items-center gap-1 sm:gap-1.5">
+        {module === "dashboard" && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setMenuOpen(true)}
+            className="hidden sm:inline-flex"
+            title="Fishbowl function widgets"
+          >
+            <LayoutGrid className="h-4 w-4" />
+            Widgets
+          </Button>
+        )}
+
         <Button
           variant="ghost"
           size="icon-sm"
