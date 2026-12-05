@@ -1,12 +1,8 @@
-import {
-  Outlet,
-  createRootRoute,
-  HeadContent,
-  Scripts,
-} from "@tanstack/react-router";
+import { Outlet, createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import { Toaster } from "sonner";
 import { AuthProvider } from "@/lib/auth/provider";
 import { CreatedWithGrokBanner } from "@/components/created-with-grok-banner";
+import { PilotTopBar, PilotFooter } from "@/components/pilot-overlay";
 import appCss from "../styles.css?url";
 
 const APP_NAME = "Warehouse Ops — Fishbowl + Teams + AI";
@@ -21,14 +17,12 @@ export const Route = createRootRoute({
       { charSet: "utf-8" },
       {
         name: "viewport",
-        content:
-          "width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1",
+        content: "width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1",
       },
       { title: APP_NAME },
       {
         name: "description",
-        content:
-          "Modern warehouse management UI with Teams collaboration panel and AI assistant",
+        content: "Modern warehouse management UI with Teams collaboration panel and AI assistant",
       },
       ...(ogImage
         ? [
@@ -51,15 +45,12 @@ function RootDocument() {
       </head>
       <body className="bg-bg text-fg antialiased">
         <CreatedWithGrokBanner />
+        <PilotTopBar />
         <AuthProvider>
           <Outlet />
         </AuthProvider>
-        <Toaster
-          position="top-center"
-          richColors
-          closeButton
-          toastOptions={{ duration: 3200 }}
-        />
+        <PilotFooter />
+        <Toaster position="top-center" richColors closeButton toastOptions={{ duration: 3200 }} />
         <Scripts />
       </body>
     </html>
